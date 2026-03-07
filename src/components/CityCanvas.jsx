@@ -1977,13 +1977,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         // ── City brightness (txCount driven) ──
+        // Floor raised to 0.7 so city is always well-lit (was 0.35 — way too dark with no data)
         const txCount = blockDataRef.current?.transactionCount || 0;
-        const cityBrightness = Math.min(1.0, 0.35 + txCount / 250);
+        const cityBrightness = Math.min(1.0, 0.7 + txCount / 500);
 
         // ── Layer 0: Ground buffer (pre-rendered outskirts + ground tiles) ──
         if (groundBufferRef.current) {
           const wb = worldBoundsRef.current;
-          const groundBrightness = Math.floor(lerp(140, 255, dn.day) * cityBrightness);
+          const groundBrightness = Math.floor(lerp(180, 255, dn.day) * cityBrightness);
           p.tint(groundBrightness, groundBrightness, groundBrightness + 5, 255);
           p.image(groundBufferRef.current, wb.minX, wb.minY);
           p.noTint();
@@ -2318,7 +2319,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // ── Layer 1: Building buffer (pre-rendered building sprites) ──
         if (buildingBufferRef.current) {
           const wb = worldBoundsRef.current;
-          const bldgBrightness = Math.floor(lerp(160, 255, dn.day) * cityBrightness);
+          const bldgBrightness = Math.floor(lerp(190, 255, dn.day) * cityBrightness);
           p.tint(bldgBrightness, bldgBrightness + 2, bldgBrightness + 6, 255);
           p.image(buildingBufferRef.current, wb.minX, wb.bMinY);
           p.noTint();

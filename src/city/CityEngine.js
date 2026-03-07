@@ -323,6 +323,8 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Trader Joe',  type: 'commercial', gridX: 14, gridY: 7,  tint: [232, 65, 66],    sector: 'defi',    sprite: 'trader_joe' },
   { protocol: 'Ramses',      type: 'commercial', gridX: 1,  gridY: 13, tint: [255, 215, 0],    sector: 'defi',    sprite: 'ramses' },
   { protocol: 'PancakeSwap', type: 'commercial', gridX: 13, gridY: 13, tint: [210, 160, 60],   sector: 'defi',    sprite: 'pancakeswap' },
+  { protocol: 'Chronos',    type: 'office',     gridX: 7,  gridY: 10, tint: [0, 200, 255],    sector: 'defi',    sprite: 'defi_generic' },
+  { protocol: 'DODO',       type: 'commercial', gridX: 16, gridY: 10, tint: [255, 230, 0],    sector: 'defi',    sprite: 'defi_generic' },
 
   // === Lending Quarter (18-35, 0-14) ===
   { protocol: 'Aave',        type: 'skyscraper', gridX: 21, gridY: 3,  tint: [182, 80, 158],   sector: 'lending', sprite: 'aave' },
@@ -333,6 +335,8 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Dolomite',    type: 'commercial', gridX: 25, gridY: 9,  tint: [100, 200, 255],  sector: 'lending', sprite: 'lending_generic' },
   { protocol: 'Euler',       type: 'commercial', gridX: 19, gridY: 13, tint: [232, 69, 69],    sector: 'lending', sprite: 'lending_generic' },
   { protocol: 'Fluid',       type: 'office',     gridX: 31, gridY: 13, tint: [0, 150, 255],    sector: 'lending', sprite: 'lending_generic' },
+  { protocol: 'Lodestar',    type: 'commercial', gridX: 28, gridY: 11, tint: [0, 128, 200],    sector: 'lending', sprite: 'lending_generic' },
+  { protocol: 'Abracadabra', type: 'office',     gridX: 22, gridY: 11, tint: [120, 60, 200],   sector: 'lending', sprite: 'lending_generic' },
 
   // === Derivatives Row (36-53, 0-14) ===
   { protocol: 'GMX',         type: 'landmark',   gridX: 39, gridY: 3,  tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
@@ -343,6 +347,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'HMX',         type: 'commercial', gridX: 43, gridY: 9,  tint: [50, 205, 50],    sector: 'derivatives', sprite: 'derivatives_generic' },
   { protocol: 'Synthetix',   type: 'office',     gridX: 37, gridY: 13, tint: [0, 217, 254],    sector: 'derivatives', sprite: 'synthetix' },
   { protocol: 'Orderly',     type: 'commercial', gridX: 49, gridY: 13, tint: [128, 0, 255],    sector: 'derivatives', sprite: 'derivatives_generic' },
+  { protocol: 'Ostium',      type: 'commercial', gridX: 46, gridY: 12, tint: [255, 100, 0],    sector: 'derivatives', sprite: 'derivatives_generic' },
 
   // === Options Alley (54-74, 0-14) ===
   { protocol: 'Stryke',      type: 'skyscraper', gridX: 57, gridY: 3,  tint: [220, 20, 60],    sector: 'options', sprite: 'stryke' },
@@ -351,6 +356,8 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Y2K',         type: 'commercial', gridX: 57, gridY: 7,  tint: [148, 0, 211],    sector: 'options', sprite: 'options_generic' },
   { protocol: 'Lyra',        type: 'commercial', gridX: 69, gridY: 7,  tint: [0, 255, 190],    sector: 'options', sprite: 'options_generic' },
   { protocol: 'Rysk',        type: 'commercial', gridX: 61, gridY: 9,  tint: [255, 99, 71],    sector: 'options', sprite: 'options_generic' },
+  { protocol: 'Hegic',       type: 'commercial', gridX: 64, gridY: 12, tint: [0, 100, 255],    sector: 'options', sprite: 'options_generic' },
+  { protocol: 'Aevo',        type: 'office',     gridX: 72, gridY: 5,  tint: [200, 200, 255],  sector: 'options', sprite: 'options_generic' },
 
   // === Yield Gardens (0-17, 15-29) ===
   { protocol: 'Pendle',      type: 'skyscraper', gridX: 2,  gridY: 19, tint: [27, 227, 194],   sector: 'yield',  sprite: 'pendle' },
@@ -360,6 +367,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Plutus',      type: 'office',     gridX: 3,  gridY: 25, tint: [100, 0, 200],    sector: 'yield',  sprite: 'yield_generic' },
   { protocol: 'Aura',        type: 'commercial', gridX: 9,  gridY: 25, tint: [123, 97, 255],   sector: 'yield',  sprite: 'yield_generic' },
   { protocol: 'Contango',    type: 'commercial', gridX: 14, gridY: 27, tint: [255, 223, 0],    sector: 'yield',  sprite: 'yield_generic' },
+  { protocol: 'Umami',       type: 'office',     gridX: 15, gridY: 17, tint: [100, 50, 200],   sector: 'yield',  sprite: 'yield_generic' },
 
   // === Bridge District (18-35, 15-29) ===
   { protocol: 'Stargate',    type: 'skyscraper', gridX: 20, gridY: 19, tint: [183, 196, 211],  sector: 'bridge', sprite: 'stargate' },
@@ -370,6 +378,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Wormhole',    type: 'office',     gridX: 25, gridY: 25, tint: [0, 198, 255],    sector: 'bridge', sprite: 'wormhole' },
   { protocol: 'Celer',       type: 'commercial', gridX: 27, gridY: 25, tint: [255, 255, 255],  sector: 'bridge', sprite: 'bridge_generic' },
   { protocol: 'Axelar',      type: 'commercial', gridX: 31, gridY: 25, tint: [25, 30, 41],     sector: 'bridge', sprite: 'bridge_generic' },
+  { protocol: 'Orbiter',     type: 'commercial', gridX: 21, gridY: 27, tint: [100, 180, 255],  sector: 'bridge', sprite: 'bridge_generic' },
 
   // === NFT & Gaming Zone (36-53, 15-29) ===
   { protocol: 'Treasure',    type: 'skyscraper', gridX: 38, gridY: 19, tint: [220, 38, 38],    sector: 'gaming', sprite: 'treasure' },
@@ -387,6 +396,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Pyth',        type: 'commercial', gridX: 55, gridY: 21, tint: [110, 69, 226],   sector: 'infra',  sprite: 'pyth' },
   { protocol: 'Safe',        type: 'office',     gridX: 73, gridY: 20, tint: [18, 255, 128],   sector: 'infra',  sprite: 'safe' },
   { protocol: 'Forta',       type: 'commercial', gridX: 61, gridY: 26, tint: [107, 63, 244],   sector: 'infra',  sprite: 'safe' },
+  { protocol: 'Gelato',      type: 'commercial', gridX: 65, gridY: 22, tint: [255, 120, 180],  sector: 'infra',  sprite: 'infra_generic' },
   { protocol: 'Orbit',       type: 'landmark',   gridX: 67, gridY: 25, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
 
   // === SPONSOR LANDMARKS — Premium positions ===
@@ -404,6 +414,9 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Maple',       type: 'commercial', gridX: 32, gridY: 38, tint: [180, 60, 60],    sector: 'lending', sprite: 'lending_generic' },
   { protocol: 'Frax',        type: 'office',     gridX: 7,  gridY: 39, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'frax' },
   { protocol: 'Overnight',   type: 'commercial', gridX: 25, gridY: 39, tint: [28, 76, 246],    sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'Ethena',      type: 'office',     gridX: 18, gridY: 35, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'Circle',      type: 'skyscraper', gridX: 30, gridY: 34, tint: [38, 161, 123],   sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'Tether',      type: 'office',     gridX: 11, gridY: 36, tint: [0, 150, 100],    sector: 'rwa',    sprite: 'rwa_generic' },
 
   // === Governance Plaza (36-74, 30-44) ===
   { protocol: 'Arbitrum DAO',type:'landmark',    gridX: 56, gridY: 37, tint: [33, 49, 71],     sector: 'governance', sprite: 'arbitrum_dao' },
@@ -493,13 +506,13 @@ export function isTVLHigh() { return _tvlHigh; }
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
-const MAX_VEHICLES = 80;
+const MAX_VEHICLES = 120;
 
 // ---------------------------------------------------------------------------
 // Boat system — ferry boats on the water representing bridge traffic
 // ---------------------------------------------------------------------------
 let boats = [];
-const MAX_BOATS = 20;
+const MAX_BOATS = 30;
 
 const BOAT_TYPES = [
   { id: 'layerzero', color: [75, 0, 130],   glowColor: [140, 100, 255], size: 10, speed: 0.6, label: 'LZ' },
@@ -987,9 +1000,9 @@ function updateVehicles(tps) {
   // Spawn new vehicles based on TPS
   // Guarantee minimum vehicle presence for visual interest
   // Higher minimum vehicle presence — city streets should always have traffic
-  const MIN_VEHICLES = 25;
-  const baseSpawn = vehicles.length < MIN_VEHICLES ? 4 : 1;
-  const spawnCount = Math.min(Math.floor(tps / 5) + baseSpawn, 12);
+  const MIN_VEHICLES = 40;
+  const baseSpawn = vehicles.length < MIN_VEHICLES ? 6 : 2;
+  const spawnCount = Math.min(Math.floor(tps / 3) + baseSpawn, 15);
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
     const isHorizontal = Math.random() > 0.5;
     let startGx, startGy, endGx, endGy;
@@ -1128,15 +1141,16 @@ function updateBoats(bridgeTxCount) {
   const txCount = bridgeTxCount || 0;
 
   // Spawn new sailing boats based on bridge TX count
-  const spawnCount = Math.min(Math.floor(txCount / 20) + 1, 3);
+  // Always spawn at least 2 boats per update for visual interest
+  const spawnCount = Math.min(Math.floor(txCount / 10) + 2, 5);
   for (let i = 0; i < spawnCount && boats.length < MAX_BOATS; i++) {
     boats.push(spawnBoat(false));
   }
 
-  // Maintain 2-3 idle boats docked near shore when population is low
+  // Maintain 4-5 idle boats docked near shore for a lively harbor feel
   const idleCount = boats.filter(b => b.idle).length;
   const activeCount = boats.filter(b => !b.idle).length;
-  if (idleCount < 2 && boats.length < MAX_BOATS) {
+  if (idleCount < 4 && boats.length < MAX_BOATS) {
     boats.push(spawnBoat(true));
   }
 
