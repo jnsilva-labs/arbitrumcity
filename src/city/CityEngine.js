@@ -294,7 +294,7 @@ for (const n of NEIGHBORHOODS) {
 export const NEIGHBORHOOD_LANDMARKS = NEIGHBORHOODS.map(n => {
   const cx = Math.floor((n.bounds.x1 + n.bounds.x2) / 2);
   const cy = Math.floor((n.bounds.y1 + n.bounds.y2) / 2);
-  const size = (n.id === 'yield' || n.id === 'gaming') ? 4 : 3;
+  const size = (n.id === 'yield' || n.id === 'gaming') ? 3 : 2;
   return {
     neighborhoodId: n.id,
     cx, cy,
@@ -1269,7 +1269,8 @@ function getMaxAllowedTier(gx, gy) {
   if (dist < 15) return 'landmark';      // inner core — anything goes
   if (dist < 22) return 'skyscraper';    // mid-ring
   if (dist < 30) return 'office';        // outer ring
-  return 'commercial';                    // edge of city — low-rise only
+  if (dist < 40) return 'commercial';    // suburban — shops and low-rise
+  return 'commercial';                    // edge — still allow commercial (not empty!)
 }
 
 function clampTierToSkyline(desiredTier, gx, gy) {
@@ -1414,14 +1415,8 @@ function initCity() {
     // No buffer around skyscrapers — let the city feel packed
   }
 
-  // Reserve sidewalk cells (no buildings, furniture only)
-  for (let gy = 0; gy < GRID_ROWS; gy++) {
-    for (let gx = 0; gx < GRID_COLS; gx++) {
-      if (isSidewalkCell(gx, gy)) {
-        reservedCells.add(gy * GRID_COLS + gx);
-      }
-    }
-  }
+  // Sidewalk cells are no longer reserved — small buildings can share sidewalk space
+  // Street furniture (trees, lamps) will render between buildings regardless
 
   // Landmark open spaces — reserved per neighborhood
   for (const lm of NEIGHBORHOOD_LANDMARKS) {
@@ -1466,7 +1461,7 @@ function initCity() {
     return dA - dB;
   });
 
-  const MAX_FILLERS = 800;  // More buildings to fill the grid properly
+  const MAX_FILLERS = 2000;  // Fill the grid corner to corner
   let fillerCount = 0;
   const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
   const usedSpritesNearby = new Map();  // Track sprites to prevent adjacent duplicates
@@ -1475,10 +1470,11 @@ function initCity() {
     if (fillerCount >= MAX_FILLERS) break;
     const { gx, gy } = cell;
 
-    // Enforce 2-cell minimum spacing from any existing building
+    // Adaptive spacing: tiny/medium = 1 cell, large/skyscraper = 2 cells
+    // First pass check with 1-cell spacing (minimum for all buildings)
     let tooClose = false;
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
         if (dx === 0 && dy === 0) continue;
         const nx = gx + dx, ny = gy + dy;
         if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
@@ -1523,6 +1519,27 @@ function initCity() {
     // Enforce zoning: if type not allowed, pick closest allowed type
     if (!zoning.allowedTypes.includes(type)) {
       type = zoning.allowedTypes[0];
+    }
+
+    // Large/skyscraper buildings need 2-cell spacing (more breathing room)
+    if (sizeTier === 'large' || sizeTier === 'skyscraper') {
+      let tooCloseForLarge = false;
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -2; dy <= 2; dy++) {
+          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue; // Already checked
+          const nx = gx + dx, ny = gy + dy;
+          if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+            if (grid[ny * GRID_COLS + nx]) { tooCloseForLarge = true; break; }
+          }
+        }
+        if (tooCloseForLarge) break;
+      }
+      if (tooCloseForLarge) {
+        // Downgrade to medium instead of skipping entirely
+        sizeTier = 'medium';
+        type = preferredType === 'skyscraper' ? 'commercial' : preferredType;
+        if (!zoning.allowedTypes.includes(type)) type = zoning.allowedTypes[0];
+      }
     }
 
     // Transition zone: no skyscraper adjacent to residential
@@ -1610,6 +1627,60 @@ function initCity() {
     buildings.push(building);
     fillerCount++;
   }
+
+  // Phase 4: Dense infill — pack tiny buildings into remaining gaps (0-cell spacing)
+  // Like a real city where small shops, kiosks, and row houses fill every crack
+  const MAX_INFILL = 600;
+  let infillCount = 0;
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      if (infillCount >= MAX_INFILL) break;
+      const cellIdx = gy * GRID_COLS + gx;
+      if (grid[cellIdx]) continue;
+      if (isRoadCell(gx, gy)) continue;
+
+      const neighborhood = getNeighborhoodForCell(gx, gy);
+      if (!neighborhood) continue;
+
+      const zoning = DISTRICT_ZONING[neighborhood.id];
+      if (!zoning) continue;
+
+      // Infill buildings are always tiny residential/commercial
+      const infillType = zoning.allowedTypes.includes('residential') ? 'residential' : zoning.allowedTypes[0];
+      const nColor = neighborhood.color;
+      const baseTint = hexToRgb(nColor);
+      const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
+      const variantIdx = Math.floor(Math.random() * 8);
+
+      const building = {
+        id: `infill-${gx}-${gy}`,
+        gridX: gx,
+        gridY: gy,
+        type: infillType,
+        tint,
+        txCount: 0,
+        gasPrice: 0,
+        spawnTime: Date.now() - Math.random() * 10000,
+        isDamaged: false,
+        damageTime: null,
+        variant: Math.floor(Math.random() * 4),
+        protocol: null,
+        permanent: false,
+        activity: Math.random() * 0.1,
+        sector: neighborhood.id,
+        sprite: `${neighborhood.id}_tiny_${variantIdx}`,
+        isSponsor: false,
+        importanceScore: 0,
+        sizeTier: 'tiny',
+      };
+
+      grid[cellIdx] = building;
+      buildings.push(building);
+      infillCount++;
+    }
+    if (infillCount >= MAX_INFILL) break;
+  }
+  fillerCount += infillCount;
 
   // ── AUDIT: Road collision check ──
   const occupied = new Set();
