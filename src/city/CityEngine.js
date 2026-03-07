@@ -264,6 +264,26 @@ const PED_TYPES = [
 let vehicles = [];
 const MAX_VEHICLES = 120;
 
+// ---------------------------------------------------------------------------
+// Boat system — ferry boats on the water representing bridge traffic
+// ---------------------------------------------------------------------------
+let boats = [];
+const MAX_BOATS = 20;
+
+const BOAT_TYPES = [
+  { id: 'layerzero', color: [75, 0, 130],   glowColor: [140, 100, 255], size: 10, speed: 0.6, label: 'LZ' },
+  { id: 'stargate',  color: [255, 200, 0],  glowColor: [255, 230, 100], size: 14, speed: 0.4, label: 'STG' },
+  { id: 'generic',   color: [150, 150, 160], glowColor: [200, 200, 180], size: 8,  speed: 0.5, label: '' },
+];
+
+// Destination "islands" at different angles around the city perimeter
+const DESTINATIONS = [
+  { chain: 'ETH',  angle: Math.PI * 0.25 },   // upper-right
+  { chain: 'BASE', angle: Math.PI * 0.75 },   // upper-left
+  { chain: 'POLY', angle: Math.PI * 1.25 },   // lower-left
+  { chain: 'OP',   angle: Math.PI * 1.75 },   // lower-right
+];
+
 const VEHICLE_TYPES = [
   { id: 'sedan',  bodyColor: '#44AAFF', size: 4, speed: [0.8, 1.2] },
   { id: 'taxi',   bodyColor: '#FFCC00', size: 4, speed: [0.6, 0.9] },
@@ -300,6 +320,10 @@ export function getPedestrians() {
 
 export function getVehicles() {
   return vehicles;
+}
+
+export function getBoats() {
+  return boats;
 }
 
 export function getCityStats() {
@@ -590,6 +614,115 @@ function updateVehicles(tps) {
 }
 
 // ---------------------------------------------------------------------------
+// Boat system — ferry boats sailing on water around city edges
+// ---------------------------------------------------------------------------
+
+function spawnBoat(isIdle) {
+  const boatType = BOAT_TYPES[Math.floor(Math.random() * BOAT_TYPES.length)];
+  const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
+
+  // Pick a random shore position along the city edge
+  const side = Math.floor(Math.random() * 4); // 0=top, 1=right, 2=bottom, 3=left
+  let startGx, startGy;
+  switch (side) {
+    case 0: startGx = Math.random() * GRID_COLS; startGy = -2; break;
+    case 1: startGx = GRID_COLS + 2; startGy = Math.random() * GRID_ROWS; break;
+    case 2: startGx = Math.random() * GRID_COLS; startGy = GRID_ROWS + 2; break;
+    default: startGx = -2; startGy = Math.random() * GRID_ROWS; break;
+  }
+
+  const startPos = worldToScreen(startGx, startGy);
+
+  if (isIdle) {
+    // Idle boats dock near shore — stay put
+    return {
+      x: startPos.x,
+      y: startPos.y,
+      targetX: startPos.x,
+      targetY: startPos.y,
+      speed: 0,
+      boatType,
+      chain: dest.chain,
+      idle: true,
+      spawnTime: Date.now(),
+      bobPhase: Math.random() * Math.PI * 2,
+      heading: dest.angle, // direction the boat faces
+    };
+  }
+
+  // Sailing boats head outward toward distant destination
+  const travelDist = 600 + Math.random() * 400; // pixels in world space
+  const targetX = startPos.x + Math.cos(dest.angle) * travelDist * 0.7;
+  const targetY = startPos.y + Math.sin(dest.angle) * travelDist * 0.35; // iso foreshortened
+
+  const dx = targetX - startPos.x;
+  const dy = targetY - startPos.y;
+  const heading = Math.atan2(dy, dx);
+
+  return {
+    x: startPos.x,
+    y: startPos.y,
+    targetX,
+    targetY,
+    speed: boatType.speed * (0.8 + Math.random() * 0.4),
+    boatType,
+    chain: dest.chain,
+    idle: false,
+    spawnTime: Date.now(),
+    bobPhase: Math.random() * Math.PI * 2,
+    heading,
+  };
+}
+
+function updateBoats(bridgeTxCount) {
+  const txCount = bridgeTxCount || 0;
+
+  // Spawn new sailing boats based on bridge TX count
+  const spawnCount = Math.min(Math.floor(txCount / 20) + 1, 3);
+  for (let i = 0; i < spawnCount && boats.length < MAX_BOATS; i++) {
+    boats.push(spawnBoat(false));
+  }
+
+  // Maintain 2-3 idle boats docked near shore when population is low
+  const idleCount = boats.filter(b => b.idle).length;
+  const activeCount = boats.filter(b => !b.idle).length;
+  if (idleCount < 2 && boats.length < MAX_BOATS) {
+    boats.push(spawnBoat(true));
+  }
+
+  // Update sailing boats — move toward target, remove when arrived
+  boats = boats.filter(b => {
+    if (b.idle) {
+      // Idle boats bob gently but don't move
+      // Convert back to sailing if we have few active boats and some time has passed
+      if (activeCount < 3 && Date.now() - b.spawnTime > 8000 && Math.random() < 0.01) {
+        b.idle = false;
+        const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
+        const travelDist = 600 + Math.random() * 400;
+        b.targetX = b.x + Math.cos(dest.angle) * travelDist * 0.7;
+        b.targetY = b.y + Math.sin(dest.angle) * travelDist * 0.35;
+        b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
+        b.chain = dest.chain;
+        const dx = b.targetX - b.x;
+        const dy = b.targetY - b.y;
+        b.heading = Math.atan2(dy, dx);
+      }
+      return true;
+    }
+
+    // Move toward target
+    const dx = b.targetX - b.x;
+    const dy = b.targetY - b.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 5) return false; // Arrived at destination, remove
+
+    b.x += (dx / d) * b.speed;
+    b.y += (dy / d) * b.speed;
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Importance scoring & tier assignment
 // ---------------------------------------------------------------------------
 
@@ -781,9 +914,10 @@ export function processBlock(blockData) {
   // Decay all building activity
   decayAllActivity();
 
-  // Update pedestrians and vehicles based on activity
+  // Update pedestrians, vehicles, and boats based on activity
   updatePedestrians(transactionCount);
   updateVehicles(transactionCount);
+  updateBoats(transactionCount);
 
   // Update protocol building activity from TX counts
   if (blockData.protocolTxCounts) {
@@ -876,6 +1010,7 @@ export function reset() {
   buildings = [];
   pedestrians = [];
   vehicles = [];
+  boats = [];
   cityStats.totalBuildings = 0;
   cityStats.population = 0;
   cityStats.richestBlock = null;

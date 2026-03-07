@@ -3,7 +3,7 @@ import p5 from 'p5';
 import {
   TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
-  getPedestrians, getVehicles, SIZE_TIERS,
+  getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES,
 } from '../city/CityEngine';
 
@@ -1422,6 +1422,83 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 p.noStroke();
                 p.ellipse(pos.x, pos.y, TILE_W * 0.6, TILE_H * 0.4);
               }
+            }
+          }
+        }
+
+        // ── Ferry Boats on water ──────────────────────────────────────
+        if (scale >= 0.4) {
+          const currentBoats = getBoats();
+          const vpMarginBoat = 100;
+          for (const boat of currentBoats) {
+            // Viewport culling
+            if (boat.x < vpLeft - vpMarginBoat || boat.x > vpRight + vpMarginBoat ||
+                boat.y < vpTop - vpMarginBoat || boat.y > vpBottom + vpMarginBoat) continue;
+
+            const bt = boat.boatType;
+            const bx = boat.x;
+            // Gentle bobbing on water
+            const bob = Math.sin(fc * 0.04 + boat.bobPhase) * 1.5;
+            const by = boat.y + bob;
+            const sz = bt.size;
+            const halfW = sz / 2;
+            const halfH = sz / 4;
+
+            // ── Wake trail (3 chevrons behind the boat) ──
+            if (!boat.idle && boat.speed > 0) {
+              const wakeDir = boat.heading + Math.PI; // opposite of travel direction
+              const cosH = Math.cos(wakeDir);
+              const sinH = Math.sin(wakeDir);
+              for (let w = 0; w < 3; w++) {
+                const wDist = 6 + w * 5;
+                const wAlpha = 60 - w * 18;
+                const wx = bx + cosH * wDist;
+                const wy = by + sinH * wDist * 0.5; // iso foreshortened
+                const chevW = 3 + w * 1.5;
+                const chevH = chevW * 0.5;
+                // Two lines forming a chevron V shape
+                p.stroke(180, 220, 255, wAlpha);
+                p.strokeWeight(0.8);
+                p.line(wx - chevW, wy, wx, wy - chevH);
+                p.line(wx, wy - chevH, wx + chevW, wy);
+                p.noStroke();
+              }
+            }
+
+            // ── Boat body (isometric diamond) ──
+            p.fill(bt.color[0], bt.color[1], bt.color[2], 220);
+            p.noStroke();
+            p.quad(
+              bx, by - halfH,     // top
+              bx + halfW, by,     // right
+              bx, by + halfH,     // bottom
+              bx - halfW, by      // left
+            );
+
+            // Boat deck highlight (lighter top)
+            p.fill(
+              Math.min(255, bt.color[0] + 60),
+              Math.min(255, bt.color[1] + 60),
+              Math.min(255, bt.color[2] + 60),
+              120
+            );
+            p.quad(
+              bx, by - halfH + 1,
+              bx + halfW * 0.6, by,
+              bx, by + halfH - 1,
+              bx - halfW * 0.6, by
+            );
+
+            // ── Night lantern (small yellow glow) ──
+            if (dn.night > 0.3) {
+              const lanternAlpha = dn.night * 200;
+              // Lantern dot
+              p.fill(255, 220, 80, lanternAlpha);
+              p.noStroke();
+              p.ellipse(bx, by - halfH - 2, 2.5, 2.5);
+              // Soft glow around lantern
+              p.fill(255, 200, 60, dn.night * 30);
+              p.ellipse(bx, by - halfH - 2, 8, 6);
             }
           }
         }
