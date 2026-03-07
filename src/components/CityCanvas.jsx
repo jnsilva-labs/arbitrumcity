@@ -40,6 +40,20 @@ function buildSpriteMap() {
   for (const key of knownSprites) {
     map[key] = `/assets/buildings/iso_${key}.png`;
   }
+  // Neighborhood-specific building sprites (generated)
+  const neighborhoods = ['defi', 'lending', 'derivatives', 'options', 'yield', 'bridge', 'gaming', 'infra', 'rwa', 'governance', 'staking', 'aggregator'];
+  const tierVariants = { tiny: 8, medium: 6, large: 4, skyscraper: 3 };
+  for (const nid of neighborhoods) {
+    for (const [tier, count] of Object.entries(tierVariants)) {
+      for (let v = 0; v < count; v++) {
+        const key = `${nid}_${tier}_${v}`;
+        map[key] = `/assets/buildings/iso_${key}.png`;
+      }
+    }
+  }
+  // Environment sprites
+  for (let v = 0; v < 4; v++) map[`park_${v}`] = `/assets/buildings/iso_park_${v}.png`;
+  for (let v = 0; v < 2; v++) map[`streetlamp_${v}`] = `/assets/buildings/iso_streetlamp_${v}.png`;
   return map;
 }
 

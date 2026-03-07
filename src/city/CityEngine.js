@@ -659,6 +659,7 @@ function initCity() {
   }
 
   // Phase 2: Fill ALL remaining empty cells with generic filler buildings
+  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 3 };
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
       if (grid[gy * GRID_COLS + gx]) continue; // Already occupied
@@ -682,6 +683,11 @@ function initCity() {
       const sizeTier = Math.random() < 0.2 ? 'medium' : 'tiny';
       const type = sizeTier === 'medium' ? 'commercial' : 'residential';
 
+      // Assign neighborhood sprite based on tier and random variant
+      const variantCount = tierVariantCounts[sizeTier] || 8;
+      const variantIdx = Math.floor(Math.random() * variantCount);
+      const spriteKey = neighborhood ? `${neighborhood.id}_${sizeTier}_${variantIdx}` : null;
+
       const building = {
         id: `filler-${gx}-${gy}`,
         gridX: gx,
@@ -698,7 +704,7 @@ function initCity() {
         permanent: false,
         activity: Math.random() * 0.15, // Low ambient activity for filler
         sector: neighborhood ? neighborhood.id : null,
-        sprite: null, // Will use procedural fallback
+        sprite: spriteKey,
         isSponsor: false,
         importanceScore: 0,
         sizeTier,
