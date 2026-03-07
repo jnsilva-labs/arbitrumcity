@@ -176,10 +176,37 @@ function hexToEth(value) {
   return parseInt(hex, 16) / 1e18;
 }
 
+// ─── ETH Price from CoinGecko (cached, 60s refresh) ───────────────
+let _ethPriceCache = { price: 0, prevPrice: 0, lastFetch: 0 };
+
+async function fetchEthPrice() {
+  if (Date.now() - _ethPriceCache.lastFetch < 60000) return _ethPriceCache;
+  try {
+    const res = await fetch(
+      'https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_24hr_change=true'
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const newPrice = data?.ethereum?.usd || 0;
+      _ethPriceCache = {
+        prevPrice: _ethPriceCache.price || newPrice,
+        price: newPrice,
+        change24h: data?.ethereum?.usd_24h_change || 0,
+        lastFetch: Date.now(),
+      };
+    }
+  } catch (e) {
+    // Silent fail — keep cached price
+  }
+  return _ethPriceCache;
+}
+
 export function useAlchemy() {
   const [blockData, setBlockData] = useState(null);
   const [recentTxs, setRecentTxs] = useState([]);
   const latestBlockRef = useRef(null);
+  const prevGasPriceRef = useRef(0);
+  const rollingTxValuesRef = useRef([]); // Rolling large tx values for TVL estimate
 
   useEffect(() => {
     if (!alchemy) {
@@ -189,7 +216,11 @@ export function useAlchemy() {
 
     const poll = async () => {
       try {
-        const block = await alchemy.core.getBlockWithTransactions('latest');
+        // Fetch ETH price in parallel with block data
+        const [block, ethPriceData] = await Promise.all([
+          alchemy.core.getBlockWithTransactions('latest'),
+          fetchEthPrice(),
+        ]);
 
         // Skip if we already processed this block
         if (block.number === latestBlockRef.current) return;
@@ -262,16 +293,47 @@ export function useAlchemy() {
         // Keep top 15 for this block
         const topNotable = notable.slice(0, 15);
 
+        // Compute ethPriceChange (for sky tinting in CityCanvas)
+        const ethPrice = ethPriceData.price || 0;
+        const ethPriceChange = ethPriceData.prevPrice && ethPriceData.price
+          ? (ethPriceData.price - ethPriceData.prevPrice) / ethPriceData.prevPrice
+          : 0;
+
+        // Compute gas trend (rolling average)
+        const prevGas = prevGasPriceRef.current || gasPriceGwei;
+        prevGasPriceRef.current = gasPriceGwei;
+
+        // Rolling TVL estimate: sum of large txs (>1 ETH) over last 50 blocks
+        if (totalValue > 1) {
+          rollingTxValuesRef.current.push(totalValue);
+          if (rollingTxValuesRef.current.length > 50) rollingTxValuesRef.current.shift();
+        }
+        const tvlEstimate = rollingTxValuesRef.current.reduce((s, v) => s + v, 0) * ethPrice;
+
+        // Volume: block value in USD
+        const volumeUsd = totalValue * ethPrice;
+
+        // Active protocol count from this block
+        const activeProtocolCount = Object.keys(protocolTxCounts).length;
+
         setBlockData({
           blockNumber: block.number,
           transactionCount: block.transactions.length,
           gasPrice: gasPriceGwei,
+          prevGasPrice: prevGas,
           timestamp: Date.now(),
           protocolTxCounts,
           totalValue: parseFloat(totalValue.toFixed(4)),
           contractInteractions,
           swapCount,
           bridgeCount,
+          // New fields for city visuals
+          ethPrice,
+          ethPriceChange,
+          ethPriceChange24h: ethPriceData.change24h || 0,
+          tvlEstimate,
+          volumeUsd,
+          activeProtocolCount,
         });
 
         setRecentTxs(prev => [...topNotable, ...prev].slice(0, 30));

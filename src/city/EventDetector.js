@@ -1,11 +1,12 @@
 // EventDetector.js — detects special blockchain events from block data
+// Thresholds calibrated for ARBITRUM (0.01-0.5 gwei gas, NOT Ethereum 10-100 gwei)
 
 export function detectEvents(currentBlock, previousBlock, recentTxs) {
   const events = [];
 
-  // WHALE ALERT — massive transactions (>20 ETH on Arbitrum is a whale)
+  // WHALE ALERT — massive transactions (>10 ETH on Arbitrum is a whale)
   if (recentTxs && recentTxs.length > 0) {
-    const whaleTxs = recentTxs.filter(tx => parseFloat(tx.value) > 20);
+    const whaleTxs = recentTxs.filter(tx => parseFloat(tx.value) > 10);
     if (whaleTxs.length > 0) {
       events.push({
         type: 'WHALE_ALERT',
@@ -18,11 +19,11 @@ export function detectEvents(currentBlock, previousBlock, recentTxs) {
     }
   }
 
-  // LARGE TRANSACTION EVENT (5-20 ETH, calibrated for Arbitrum)
+  // LARGE TRANSACTION EVENT (2-10 ETH, calibrated for Arbitrum)
   if (recentTxs && recentTxs.length > 0) {
     const largeTxs = recentTxs.filter(tx => {
       const v = parseFloat(tx.value);
-      return v > 5 && v <= 20;
+      return v > 2 && v <= 10;
     });
     if (largeTxs.length > 0) {
       events.push({
@@ -35,19 +36,19 @@ export function detectEvents(currentBlock, previousBlock, recentTxs) {
     }
   }
 
-  // GAS SPIKE EVENT
-  if (previousBlock && currentBlock.gasPrice > previousBlock.gasPrice * 1.5) {
+  // GAS SPIKE EVENT (2x jump more meaningful on Arbitrum than 1.5x)
+  if (previousBlock && currentBlock.gasPrice > previousBlock.gasPrice * 2) {
     events.push({
       type: 'GAS_SPIKE',
-      label: `Gas Spike: ${Number(previousBlock.gasPrice).toFixed(1)}→${Number(currentBlock.gasPrice).toFixed(1)} gwei`,
+      label: `Gas Spike: ${Number(previousBlock.gasPrice).toFixed(3)}→${Number(currentBlock.gasPrice).toFixed(3)} gwei`,
       emoji: '\u26A1',
       color: '#E8871A',
       timestamp: Date.now(),
     });
   }
 
-  // SIMULATED LIQUIDATION (high gas + high volume = stress event)
-  if (currentBlock.gasPrice > 80 && currentBlock.transactionCount > 300) {
+  // LIQUIDATION (Arbitrum: gas > 0.5 gwei AND high tx count = stress event)
+  if (currentBlock.gasPrice > 0.5 && currentBlock.transactionCount > 100) {
     events.push({
       type: 'LIQUIDATION',
       label: 'Liquidation Event Detected',
@@ -57,13 +58,35 @@ export function detectEvents(currentBlock, previousBlock, recentTxs) {
     });
   }
 
-  // QUIET BLOCK
-  if (currentBlock.transactionCount < 5) {
+  // QUIET BLOCK (Arbitrum: < 3 txs is genuinely quiet)
+  if (currentBlock.transactionCount < 3) {
     events.push({
       type: 'QUIET',
       label: 'Quiet Block \u2014 City rests',
       emoji: '\u{1F319}',
       color: '#4A90D9',
+      timestamp: Date.now(),
+    });
+  }
+
+  // SWAP SURGE — lots of swaps indicate DEX activity
+  if (currentBlock.swapCount && currentBlock.swapCount > 20) {
+    events.push({
+      type: 'SWAP_SURGE',
+      label: `DEX Surge: ${currentBlock.swapCount} swaps`,
+      emoji: '\u{1F504}',
+      color: '#12AAFF',
+      timestamp: Date.now(),
+    });
+  }
+
+  // BRIDGE ACTIVITY — cross-chain transfers
+  if (currentBlock.bridgeCount && currentBlock.bridgeCount > 5) {
+    events.push({
+      type: 'BRIDGE_ACTIVE',
+      label: `Bridge Active: ${currentBlock.bridgeCount} transfers`,
+      emoji: '\u{1F309}',
+      color: '#00D4AA',
       timestamp: Date.now(),
     });
   }

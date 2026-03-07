@@ -313,7 +313,7 @@ export function generateMockBlock() {
     totalValue,
     contractInteractions,
     ethPrice: 3200 + Math.sin(Date.now() * 0.0001) * 200, // oscillates around 3200
-    ethPriceChange: Math.sin(Date.now() * 0.0003) * 5,    // -5% to +5%
+    ethPriceChange: Math.sin(Date.now() * 0.0003) * 0.05,  // fractional: -0.05 to +0.05 (i.e. -5% to +5%)
   };
 
   // Generate mock recent transactions (notable ones)
