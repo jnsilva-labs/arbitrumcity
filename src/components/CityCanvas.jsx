@@ -1839,13 +1839,15 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const gH = Math.ceil(maxY - minY);
 
         // Building buffer needs extra height above for tall buildings
-        const bMinY = minY - 600; // buildings extend upward
+        // Mega tier (4x) * landmark (200px) = 800px max building height
+        const bMinY = minY - 800; // buildings extend upward
         const bH = Math.ceil(maxY - bMinY);
 
         worldBoundsRef.current = { minX, minY, w: gW, h: gH, bMinY, bH };
 
-        // Cap buffer sizes to avoid GPU memory issues (max ~4096x4096 on most GPUs)
-        const maxDim = 4096;
+        // Cap buffer sizes — 8192 supports 75x60 grid (~5344px wide)
+        // Most modern GPUs handle 8192x8192 textures; 4096 was too small
+        const maxDim = 8192;
         const groundW = Math.min(gW, maxDim);
         const groundH = Math.min(gH, maxDim);
         const bldgW = Math.min(gW, maxDim);

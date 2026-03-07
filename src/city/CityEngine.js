@@ -1138,6 +1138,86 @@ function initCity() {
     fillerCount++;
   }
 
+  // ── AUDIT: Road collision check ──
+  const occupied = new Set();
+  for (const b of buildings) occupied.add(`${b.gridX},${b.gridY}`);
+
+  let roadConflicts = 0;
+  for (const b of buildings) {
+    if (ROAD_ROWS.has(b.gridY) || ROAD_COLS.has(b.gridX)) {
+      console.warn(`[AUDIT] Building "${b.protocol || b.id}" at (${b.gridX},${b.gridY}) is on a road — relocating`);
+      roadConflicts++;
+      occupied.delete(`${b.gridX},${b.gridY}`);
+      // Remove from grid
+      grid[b.gridY * GRID_COLS + b.gridX] = null;
+      // Find nearest valid cell
+      let relocated = false;
+      for (let radius = 1; radius < 10 && !relocated; radius++) {
+        for (let dy = -radius; dy <= radius && !relocated; dy++) {
+          for (let dx = -radius; dx <= radius && !relocated; dx++) {
+            const nx = b.gridX + dx, ny = b.gridY + dy;
+            if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS
+                && !ROAD_ROWS.has(ny) && !ROAD_COLS.has(nx)
+                && !occupied.has(`${nx},${ny}`)
+                && !grid[ny * GRID_COLS + nx]) {
+              b.gridX = nx; b.gridY = ny;
+              grid[ny * GRID_COLS + nx] = b;
+              occupied.add(`${nx},${ny}`);
+              relocated = true;
+            }
+          }
+        }
+      }
+      if (!relocated) {
+        console.error(`[AUDIT] FAILED to relocate "${b.protocol || b.id}" off road!`);
+      }
+    }
+  }
+
+  // ── AUDIT: Overlap check ──
+  let overlaps = 0;
+  const positions = new Map();
+  for (const b of buildings) {
+    const key = `${b.gridX},${b.gridY}`;
+    if (positions.has(key)) {
+      overlaps++;
+      console.warn(`[AUDIT] Overlap at (${b.gridX},${b.gridY}): "${b.protocol || b.id}" and "${positions.get(key)}"`);
+      // Relocate the duplicate
+      let relocated = false;
+      for (let radius = 1; radius < 10 && !relocated; radius++) {
+        for (let dy = -radius; dy <= radius && !relocated; dy++) {
+          for (let dx = -radius; dx <= radius && !relocated; dx++) {
+            const nx = b.gridX + dx, ny = b.gridY + dy;
+            if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS
+                && !ROAD_ROWS.has(ny) && !ROAD_COLS.has(nx)
+                && !positions.has(`${nx},${ny}`)
+                && !grid[ny * GRID_COLS + nx]) {
+              b.gridX = nx; b.gridY = ny;
+              grid[ny * GRID_COLS + nx] = b;
+              positions.set(`${nx},${ny}`, b.protocol || b.id);
+              relocated = true;
+            }
+          }
+        }
+      }
+      if (!relocated) {
+        console.error(`[AUDIT] FAILED to resolve overlap for "${b.protocol || b.id}"`);
+      }
+    } else {
+      positions.set(key, b.protocol || b.id);
+    }
+  }
+
+  // ── AUDIT: Summary ──
+  const protocolCount = buildings.filter(b => b.protocol).length;
+  const roadCount = ROAD_ROWS.size * GRID_COLS + ROAD_COLS.size * GRID_ROWS - ROAD_ROWS.size * ROAD_COLS.size;
+  const buildableCount = GRID_COLS * GRID_ROWS - roadCount;
+  console.log(`[CITY] Grid: ${GRID_COLS}×${GRID_ROWS} = ${GRID_COLS * GRID_ROWS} cells`);
+  console.log(`[CITY] Roads: ${roadCount} | Buildable: ${buildableCount}`);
+  console.log(`[CITY] Protocol buildings: ${protocolCount} | Fillers: ${fillerCount}`);
+  console.log(`[CITY] Building density: ${((protocolCount + fillerCount) / buildableCount * 100).toFixed(1)}%`);
+  console.log(`[AUDIT] Road conflicts resolved: ${roadConflicts} | Overlaps resolved: ${overlaps}`);
+
   cityStats.totalBuildings = buildings.length;
   cityStats.totalProtocols = PROTOCOL_BUILDINGS.length;
   cityStats.neighborhoodStats = getNeighborhoodStats();
