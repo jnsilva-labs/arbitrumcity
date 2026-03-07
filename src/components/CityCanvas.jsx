@@ -7,6 +7,15 @@ import {
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
   ROAD_ROWS, ROAD_COLS,
 } from '../city/CityEngine';
+import { getPersonality } from '../city/DistrictPersonality';
+
+// ── Gas price to glow color temperature ──
+function gasToGlowColor(gasPrice) {
+  if (gasPrice < 0.02) return { r: 40, g: 120, b: 255 };       // cool blue
+  if (gasPrice < 0.05) return { r: 200, g: 200, b: 220 };      // neutral white
+  if (gasPrice < 0.1)  return { r: 255, g: 200, b: 80 };       // warm gold
+  return { r: 255, g: 120, b: 40 };                              // hot orange-red
+}
 
 // ── Character sprite types (Pixel Lab) ──
 const CHARACTER_TYPES = ['business-person', 'developer', 'trader', 'tourist', 'robot', 'farmer'];
@@ -2519,6 +2528,30 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (currentParticles) {
           currentParticles.update();
           currentParticles.draw(p);
+
+          // ── Ambient district particles (spawn every 30 frames = 1s at 30fps) ──
+          if (fc % 30 === 0) {
+            for (const hood of NEIGHBORHOODS) {
+              const personality = getPersonality(hood.id);
+              if (personality.ambientRate > 0 && personality.ambient !== 'none') {
+                const spawnCount = Math.ceil(personality.ambientRate / 2);
+                for (let si = 0; si < spawnCount; si++) {
+                  // Random grid position within neighborhood bounds
+                  const gx = hood.bounds.x1 + Math.random() * (hood.bounds.x2 - hood.bounds.x1);
+                  const gy = hood.bounds.y1 + Math.random() * (hood.bounds.y2 - hood.bounds.y1);
+                  const screenPos = worldToScreen(gx, gy);
+                  currentParticles.spawnAmbient(
+                    screenPos.x, screenPos.y,
+                    personality.ambient, personality.ambientColor
+                  );
+                }
+              }
+            }
+          }
+
+          // Update and draw ambient particles
+          currentParticles.updateAmbient();
+          currentParticles.drawAmbient(p, vpLeft, vpRight, vpTop, vpBottom);
         }
 
         // ── Block Pulse Ripple — THE HEARTBEAT ──
@@ -2569,27 +2602,21 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── City Lights Overlay (gas-driven glow on buildings) ──
+        // ── City Lights Overlay (gas-driven glow color temperature) ──
         const gasPrice = blockDataRef.current?.gasPrice || 0;
         if (scale >= 0.5 && gasPrice > 0) {
-          // Building window glow intensity based on gas price (Arbitrum scale)
-          let glowAlpha, glowR2, glowG2, glowB2;
-          if (gasPrice < 0.03) {
-            // Low gas: dim cool blue
-            glowAlpha = 0.08;
-            glowR2 = 100; glowG2 = 160; glowB2 = 255;
-          } else if (gasPrice < 0.1) {
-            // Normal: warm amber
-            glowAlpha = 0.12;
-            glowR2 = 255; glowG2 = 200; glowB2 = 120;
-          } else {
-            // High gas: intense amber-orange, street lights flicker
-            glowAlpha = 0.18;
-            glowR2 = 255; glowG2 = 160; glowB2 = 60;
-          }
+          // Gas-driven color temperature
+          const glowColor = gasToGlowColor(gasPrice);
+          const glowR2 = glowColor.r, glowG2 = glowColor.g, glowB2 = glowColor.b;
 
-          // Apply subtle gas-driven glow to visible buildings
-          const bd = blockDataRef.current;
+          // Intensity scales with gas price
+          let glowAlpha;
+          if (gasPrice < 0.02) glowAlpha = 0.08;
+          else if (gasPrice < 0.05) glowAlpha = 0.10;
+          else if (gasPrice < 0.1) glowAlpha = 0.14;
+          else glowAlpha = 0.20;
+
+          // Apply gas-driven glow to visible buildings
           const sortedBldgs = lastBuildingsRef.current;
           if (sortedBldgs && sortedBldgs.length > 0) {
             for (let bi = 0; bi < sortedBldgs.length; bi++) {
@@ -2603,10 +2630,35 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               const flicker = gasPrice > 0.1 ? (0.7 + 0.3 * Math.sin(fc * 0.3 + bi * 1.7)) : 1;
               const finalAlpha = glowAlpha * flicker * dn.windowMul;
 
-              // Window glow beneath building
+              // Window glow beneath building (gas color temperature)
               p.fill(glowR2, glowG2, glowB2, finalAlpha * 255);
               p.noStroke();
               p.ellipse(pos.x, pos.y - bh * 0.3, 40, 20);
+
+              // Bright outline around buildings when gas > 0.05
+              if (gasPrice > 0.05) {
+                const outlineAlpha = gasPrice > 0.1
+                  ? (0.3 + 0.2 * Math.sin(fc * 0.05)) * dn.windowMul  // pulsing at high gas
+                  : 0.25 * dn.windowMul;                               // subtle at medium gas
+                p.noFill();
+                p.stroke(glowR2, glowG2, glowB2, outlineAlpha * 255);
+                p.strokeWeight(1);
+                // Isometric diamond outline around building base
+                const hw = 20, hh = 10;
+                p.beginShape();
+                p.vertex(pos.x, pos.y - hh);
+                p.vertex(pos.x + hw, pos.y);
+                p.vertex(pos.x, pos.y + hh);
+                p.vertex(pos.x - hw, pos.y);
+                p.endShape(p.CLOSE);
+                p.noStroke();
+              }
+
+              // Road ambient glow near buildings
+              const roadAlpha = gasPrice > 0.05 ? 0.03 : 0.01;
+              p.fill(glowR2, glowG2, glowB2, roadAlpha * 255 * dn.windowMul);
+              p.noStroke();
+              p.ellipse(pos.x, pos.y + 4, 50, 25);
             }
           }
         }

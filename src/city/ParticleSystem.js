@@ -1,4 +1,4 @@
-// ParticleSystem.js — particle effects for city events
+// ParticleSystem.js — particle effects for city events + district ambient particles
 
 const PARTICLE_COLORS = {
   gold:   [201, 168, 76],
@@ -8,10 +8,15 @@ const PARTICLE_COLORS = {
   whale:  [255, 215, 0],
 };
 
+const MAX_AMBIENT = 200;
+
 export class ParticleSystem {
   constructor() {
     this.particles = [];
+    this.ambientParticles = [];
   }
+
+  // ── Event particles (existing API) ──────────────────────────────────
 
   spawn(x, y, type = 'gold', count = 25) {
     const col = PARTICLE_COLORS[type] || PARTICLE_COLORS.gold;
@@ -51,6 +56,273 @@ export class ParticleSystem {
   }
 
   get count() {
-    return this.particles.length;
+    return this.particles.length + this.ambientParticles.length;
+  }
+
+  // ── Ambient district particles ──────────────────────────────────────
+
+  /**
+   * Spawn an ambient particle at screen coordinates.
+   * @param {number} screenX
+   * @param {number} screenY
+   * @param {string} type - one of the AMBIENT enum values
+   * @param {number[]} color - [r, g, b]
+   */
+  spawnAmbient(screenX, screenY, type, color) {
+    if (type === 'none' || !type) return;
+    if (this.ambientParticles.length >= MAX_AMBIENT) return;
+
+    const r = color[0], g = color[1], b = color[2];
+
+    switch (type) {
+      case 'ticker_tape':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: (Math.random() - 0.5), vy: -0.3,
+          life: 90, maxLife: 90,
+          r, g, b, w: 2, h: 4,
+        });
+        break;
+
+      case 'gold_coins':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: -0.2,
+          life: 120, maxLife: 120,
+          r, g, b, size: 3,
+        });
+        break;
+
+      case 'price_arrows':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: (Math.random() - 0.5) * 0.6, vy: Math.random() < 0.5 ? -0.4 : 0.4,
+          life: 60, maxLife: 60,
+          r, g, b, size: 3,
+        });
+        break;
+
+      case 'chart_lines':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0.5, vy: 0,
+          life: 60, maxLife: 60,
+          r, g, b, w: 8, h: 1,
+        });
+        break;
+
+      case 'leaves':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0.2 + Math.random() * 0.6, vy: -0.15,
+          life: 150, maxLife: 150,
+          r, g, b, w: 3, h: 2,
+        });
+        break;
+
+      case 'portal_pulses':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: 0,
+          life: 60, maxLife: 60,
+          r, g, b, radius: 0, maxRadius: 30,
+        });
+        break;
+
+      case 'sparkles':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2,
+          life: 15, maxLife: 15,
+          r, g, b, size: 2,
+        });
+        break;
+
+      case 'blueprint':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: 0,
+          life: 90, maxLife: 90,
+          r, g, b,
+          // Faint line endpoints (relative offsets)
+          x2: screenX + (Math.random() - 0.5) * 30,
+          y2: screenY + (Math.random() - 0.5) * 15,
+        });
+        break;
+
+      case 'golden_shimmer':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: -0.1,
+          life: 60, maxLife: 60,
+          r, g, b, size: 1,
+        });
+        break;
+
+      case 'sonar_rings':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: 0,
+          life: 90, maxLife: 90,
+          r, g, b, radius: 0, maxRadius: 40,
+        });
+        break;
+
+      case 'data_streams':
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: 0, vy: 0,
+          life: 30, maxLife: 30,
+          r, g, b,
+          x2: screenX + (Math.random() - 0.5) * 60,
+          y2: screenY + (Math.random() - 0.5) * 30,
+        });
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  updateAmbient() {
+    let i = this.ambientParticles.length;
+    while (i--) {
+      const ap = this.ambientParticles[i];
+      ap.life--;
+
+      if (ap.life <= 0) {
+        // Swap-remove for perf
+        this.ambientParticles[i] = this.ambientParticles[this.ambientParticles.length - 1];
+        this.ambientParticles.pop();
+        continue;
+      }
+
+      // Position update
+      ap.x += ap.vx;
+      ap.y += ap.vy;
+
+      // Expanding rings
+      if (ap.type === 'portal_pulses' || ap.type === 'sonar_rings') {
+        const progress = 1 - ap.life / ap.maxLife;
+        ap.radius = progress * ap.maxRadius;
+      }
+    }
+  }
+
+  /**
+   * Draw ambient particles. Called inside the camera transform block.
+   * @param {object} p - p5 instance
+   * @param {number} vpLeft - viewport left bound (world-space)
+   * @param {number} vpRight
+   * @param {number} vpTop
+   * @param {number} vpBottom
+   */
+  drawAmbient(p, vpLeft, vpRight, vpTop, vpBottom) {
+    const margin = 60;
+
+    for (const ap of this.ambientParticles) {
+      // Viewport culling
+      if (vpLeft !== undefined) {
+        if (ap.x < vpLeft - margin || ap.x > vpRight + margin ||
+            ap.y < vpTop - margin || ap.y > vpBottom + margin) continue;
+      }
+
+      const frac = ap.life / ap.maxLife; // 1 = just born, 0 = dead
+      const alpha = frac * 255;
+
+      switch (ap.type) {
+        case 'ticker_tape':
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.8);
+          p.rect(ap.x, ap.y, ap.w, ap.h);
+          break;
+
+        case 'gold_coins':
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.9);
+          p.ellipse(ap.x, ap.y, ap.size, ap.size);
+          break;
+
+        case 'price_arrows': {
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.8);
+          const dir = ap.vy < 0 ? -1 : 1; // up or down
+          const s = ap.size;
+          p.triangle(
+            ap.x, ap.y - s * dir,
+            ap.x - s * 0.6, ap.y + s * 0.5 * dir,
+            ap.x + s * 0.6, ap.y + s * 0.5 * dir
+          );
+          break;
+        }
+
+        case 'chart_lines':
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.6);
+          p.rect(ap.x, ap.y, ap.w, ap.h);
+          break;
+
+        case 'leaves':
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.7);
+          p.ellipse(ap.x, ap.y, ap.w, ap.h);
+          break;
+
+        case 'portal_pulses':
+          p.noFill();
+          p.stroke(ap.r, ap.g, ap.b, alpha * 0.6);
+          p.strokeWeight(1.5);
+          // Isometric ring (ellipse with 2:1 ratio)
+          p.ellipse(ap.x, ap.y, ap.radius * 2, ap.radius);
+          p.noStroke();
+          break;
+
+        case 'sparkles': {
+          // Flash-fade: bright at start, fades fast
+          const flashAlpha = frac > 0.5 ? 255 : frac * 2 * 255;
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, flashAlpha);
+          p.ellipse(ap.x, ap.y, ap.size, ap.size);
+          break;
+        }
+
+        case 'blueprint': {
+          // Alpha pulsing
+          const pulseAlpha = (0.3 + 0.2 * Math.sin((ap.maxLife - ap.life) * 0.15)) * 255 * frac;
+          p.stroke(ap.r, ap.g, ap.b, pulseAlpha);
+          p.strokeWeight(0.5);
+          p.line(ap.x, ap.y, ap.x2, ap.y2);
+          p.noStroke();
+          break;
+        }
+
+        case 'golden_shimmer':
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, alpha * 0.7);
+          p.ellipse(ap.x, ap.y, ap.size, ap.size);
+          break;
+
+        case 'sonar_rings':
+          p.noFill();
+          p.stroke(ap.r, ap.g, ap.b, alpha * 0.5);
+          p.strokeWeight(1);
+          p.ellipse(ap.x, ap.y, ap.radius * 2, ap.radius);
+          p.noStroke();
+          break;
+
+        case 'data_streams': {
+          // Brightness fades with life
+          const streamAlpha = frac * 200;
+          p.stroke(ap.r, ap.g, ap.b, streamAlpha);
+          p.strokeWeight(1);
+          p.line(ap.x, ap.y, ap.x2, ap.y2);
+          p.noStroke();
+          break;
+        }
+
+        default:
+          break;
+      }
+    }
   }
 }
