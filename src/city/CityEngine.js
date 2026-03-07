@@ -5,6 +5,24 @@
 const GRID_COLS = 50;
 const GRID_ROWS = 40;
 
+// Road corridors — SACRED, no buildings ever placed here
+// 2-wide avenues at neighborhood boundaries
+export const ROAD_ROWS = new Set([9, 10, 19, 20, 29, 30]);
+export const ROAD_COLS = new Set([11, 12, 23, 24, 36, 37]);
+
+export function isRoadCell(gx, gy) {
+  return ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
+}
+
+// Sidewalk cells — 1-cell buffer on each side of every road
+export const SIDEWALK_ROWS = new Set([8, 11, 18, 21, 28, 31]);
+export const SIDEWALK_COLS = new Set([10, 13, 22, 25, 35, 38]);
+
+export function isSidewalkCell(gx, gy) {
+  const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
+  return !isRoad && (SIDEWALK_ROWS.has(gy) || SIDEWALK_COLS.has(gx));
+}
+
 // Isometric tile dimensions (screen pixels)
 export const TILE_W = 64;
 export const TILE_H = 32;
@@ -41,7 +59,7 @@ const SPONSORS = ['Alchemy', 'Dune', 'LayerZero', 'GMX', 'Robinhood Chain', 'Fhe
 
 // Default TVL estimates (millions USD) until live Dune data arrives
 // TVL in $M — drives building size. Higher = more massive skyscraper
-const DEFAULT_TVL = {
+export const DEFAULT_TVL = {
   // ── Titans (mega-skyscrapers) ──
   'Aave': 1800, 'Uniswap': 1500, 'Lido': 1600, 'GMX': 1400,
   'Arbitrum DAO': 2000, 'EigenLayer': 1400, 'Pendle': 1200,
@@ -116,6 +134,35 @@ export const NEIGHBORHOODS = [
   { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 25, y1: 30, x2: 49, y2: 39 }, color: '#FF6B35' },
 ];
 
+// Pre-computed neighborhood lookup grid (avoids linear scan per tile)
+const _neighborhoodGrid = new Array(50 * 40);
+for (const n of NEIGHBORHOODS) {
+  const { x1, y1, x2, y2 } = n.bounds;
+  for (let gy = y1; gy <= y2; gy++) {
+    for (let gx = x1; gx <= x2; gx++) {
+      _neighborhoodGrid[gy * 50 + gx] = n;
+    }
+  }
+}
+
+// Landmark open spaces — one per neighborhood, reserved for plazas/parks
+export const NEIGHBORHOOD_LANDMARKS = NEIGHBORHOODS.map(n => {
+  const cx = Math.floor((n.bounds.x1 + n.bounds.x2) / 2);
+  const cy = Math.floor((n.bounds.y1 + n.bounds.y2) / 2);
+  const size = (n.id === 'yield' || n.id === 'gaming') ? 4 : 3;
+  return {
+    neighborhoodId: n.id,
+    cx, cy,
+    size,
+    type: {
+      defi: 'trading-floor', lending: 'bank-plaza', derivatives: 'futures-pit',
+      options: 'options-garden', yield: 'botanical-garden', bridge: 'harbor',
+      gaming: 'arcade-park', infra: 'server-farm', rwa: 'financial-plaza',
+      governance: 'town-hall', staking: 'staking-garden', aggregator: 'market-bazaar',
+    }[n.id] || 'plaza',
+  };
+});
+
 // ---------------------------------------------------------------------------
 // Protocol Buildings — 80+ permanent landmarks
 // Each has: protocol name, building type, grid position, tint color, sector,
@@ -164,7 +211,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Pendle',      type: 'skyscraper', gridX: 2,  gridY: 12, tint: [27, 227, 194],   sector: 'yield',  sprite: 'pendle' },
   { protocol: 'Beefy',       type: 'office',     gridX: 5,  gridY: 11, tint: [89, 167, 62],    sector: 'yield',  sprite: 'beefy' },
   { protocol: 'Yearn',       type: 'office',     gridX: 8,  gridY: 13, tint: [0, 105, 217],    sector: 'yield',  sprite: 'yearn' },
-  { protocol: 'Convex',      type: 'commercial', gridX: 11, gridY: 14, tint: [59, 62, 64],     sector: 'yield',  sprite: 'yield_generic' },
+  { protocol: 'Convex',      type: 'commercial', gridX: 10, gridY: 14, tint: [59, 62, 64],     sector: 'yield',  sprite: 'yield_generic' },
   { protocol: 'Plutus',      type: 'office',     gridX: 3,  gridY: 16, tint: [100, 0, 200],    sector: 'yield',  sprite: 'yield_generic' },
   { protocol: 'Aura',        type: 'commercial', gridX: 7,  gridY: 17, tint: [123, 97, 255],   sector: 'yield',  sprite: 'yield_generic' },
   { protocol: 'Contango',    type: 'commercial', gridX: 10, gridY: 18, tint: [255, 223, 0],    sector: 'yield',  sprite: 'yield_generic' },
@@ -174,16 +221,16 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'LayerZero',   type: 'landmark',   gridX: 18, gridY: 11, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
   { protocol: 'Hop',         type: 'office',     gridX: 21, gridY: 13, tint: [199, 126, 255],  sector: 'bridge', sprite: 'hop' },
   { protocol: 'Across',      type: 'commercial', gridX: 14, gridY: 15, tint: [106, 207, 105],  sector: 'bridge', sprite: 'bridge_generic' },
-  { protocol: 'Synapse',     type: 'commercial', gridX: 23, gridY: 14, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
+  { protocol: 'Synapse',     type: 'commercial', gridX: 22, gridY: 14, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
   { protocol: 'Wormhole',    type: 'office',     gridX: 17, gridY: 17, tint: [0, 198, 255],    sector: 'bridge', sprite: 'wormhole' },
   { protocol: 'Celer',       type: 'commercial', gridX: 20, gridY: 18, tint: [255, 255, 255],  sector: 'bridge', sprite: 'bridge_generic' },
-  { protocol: 'Axelar',      type: 'commercial', gridX: 24, gridY: 16, tint: [25, 30, 41],     sector: 'bridge', sprite: 'bridge_generic' },
+  { protocol: 'Axelar',      type: 'commercial', gridX: 22, gridY: 16, tint: [25, 30, 41],     sector: 'bridge', sprite: 'bridge_generic' },
 
   // === NFT & Gaming Zone (25-37, 10-19) ===
   { protocol: 'Treasure',    type: 'skyscraper', gridX: 27, gridY: 12, tint: [220, 38, 38],    sector: 'gaming', sprite: 'treasure' },
   { protocol: 'Pirate Nation',type:'office',     gridX: 30, gridY: 11, tint: [59, 130, 246],   sector: 'gaming', sprite: 'gaming_generic' },
   { protocol: 'Xai',         type: 'skyscraper', gridX: 33, gridY: 13, tint: [239, 68, 68],    sector: 'gaming', sprite: 'xai' },
-  { protocol: 'Sanko',       type: 'commercial', gridX: 36, gridY: 14, tint: [34, 197, 94],    sector: 'gaming', sprite: 'gaming_generic' },
+  { protocol: 'Sanko',       type: 'commercial', gridX: 35, gridY: 14, tint: [34, 197, 94],    sector: 'gaming', sprite: 'gaming_generic' },
   { protocol: 'Magic Eden',  type: 'office',     gridX: 28, gridY: 16, tint: [229, 66, 255],   sector: 'gaming', sprite: 'gaming_generic' },
   { protocol: 'Smol Brains', type: 'commercial', gridX: 31, gridY: 17, tint: [147, 51, 234],   sector: 'gaming', sprite: 'gaming_generic' },
   { protocol: 'GAM3S',       type: 'commercial', gridX: 35, gridY: 18, tint: [0, 255, 127],    sector: 'gaming', sprite: 'gaming_generic' },
@@ -200,13 +247,13 @@ export const PROTOCOL_BUILDINGS = [
   // === SPONSOR LANDMARKS — Premium positions ===
   { protocol: 'Alchemy',         type: 'landmark', gridX: 47, gridY: 12, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
   { protocol: 'Dune',            type: 'landmark', gridX: 41, gridY: 15, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
-  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 12, gridY: 25, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
+  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 10, gridY: 25, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
   { protocol: 'Fhenix',          type: 'landmark', gridX: 46, gridY: 6,  tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
 
   // === RWA Boulevard (0-24, 20-29) ===
   { protocol: 'Ondo',        type: 'skyscraper', gridX: 3,  gridY: 22, tint: [0, 60, 120],     sector: 'rwa',    sprite: 'ondo' },
   { protocol: 'Spiko',       type: 'office',     gridX: 7,  gridY: 21, tint: [0, 120, 200],    sector: 'rwa',    sprite: 'rwa_generic' },
-  { protocol: 'BUIDL',       type: 'skyscraper', gridX: 11, gridY: 23, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'BUIDL',       type: 'skyscraper', gridX: 10, gridY: 23, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'rwa_generic' },
   { protocol: 'OpenEden',    type: 'commercial', gridX: 15, gridY: 24, tint: [0, 200, 100],    sector: 'rwa',    sprite: 'rwa_generic' },
   { protocol: 'Centrifuge',  type: 'office',     gridX: 19, gridY: 22, tint: [207, 179, 0],    sector: 'rwa',    sprite: 'rwa_generic' },
   { protocol: 'Maple',       type: 'commercial', gridX: 22, gridY: 25, tint: [180, 60, 60],    sector: 'lending', sprite: 'lending_generic' },
@@ -214,7 +261,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Overnight',   type: 'commercial', gridX: 17, gridY: 27, tint: [28, 76, 246],    sector: 'rwa',    sprite: 'rwa_generic' },
 
   // === Governance Plaza (25-49, 20-29) ===
-  { protocol: 'Arbitrum DAO',type:'landmark',    gridX: 37, gridY: 24, tint: [33, 49, 71],     sector: 'governance', sprite: 'arbitrum_dao' },
+  { protocol: 'Arbitrum DAO',type:'landmark',    gridX: 38, gridY: 24, tint: [33, 49, 71],     sector: 'governance', sprite: 'arbitrum_dao' },
   { protocol: 'Tally',       type: 'office',     gridX: 30, gridY: 22, tint: [38, 39, 50],     sector: 'governance', sprite: 'governance_generic' },
   { protocol: 'Snapshot',    type: 'office',     gridX: 34, gridY: 21, tint: [255, 176, 46],   sector: 'governance', sprite: 'snapshot' },
   { protocol: 'Galxe',       type: 'commercial', gridX: 40, gridY: 23, tint: [255, 255, 255],  sector: 'governance', sprite: 'governance_generic' },
@@ -224,7 +271,7 @@ export const PROTOCOL_BUILDINGS = [
   // === Staking Heights (0-24, 30-39) ===
   { protocol: 'Lido',        type: 'skyscraper', gridX: 3,  gridY: 32, tint: [0, 163, 255],    sector: 'staking', sprite: 'lido' },
   { protocol: 'Rocket Pool', type: 'office',     gridX: 7,  gridY: 31, tint: [255, 122, 45],   sector: 'staking', sprite: 'rocketpool' },
-  { protocol: 'Ether.fi',    type: 'office',     gridX: 11, gridY: 33, tint: [120, 90, 255],   sector: 'staking', sprite: 'staking_generic' },
+  { protocol: 'Ether.fi',    type: 'office',     gridX: 10, gridY: 33, tint: [120, 90, 255],   sector: 'staking', sprite: 'staking_generic' },
   { protocol: 'Renzo',       type: 'commercial', gridX: 15, gridY: 34, tint: [77, 255, 136],   sector: 'staking', sprite: 'staking_generic' },
   { protocol: 'Kelp',        type: 'commercial', gridX: 19, gridY: 32, tint: [0, 200, 130],    sector: 'staking', sprite: 'staking_generic' },
   { protocol: 'EigenLayer',  type: 'landmark',   gridX: 22, gridY: 35, tint: [22, 30, 72],     sector: 'staking', sprite: 'eigenlayer' },
@@ -233,7 +280,7 @@ export const PROTOCOL_BUILDINGS = [
   // === Aggregator Strip (25-49, 30-39) ===
   { protocol: '1inch',       type: 'office',     gridX: 28, gridY: 32, tint: [255, 0, 0],      sector: 'aggregator', sprite: '1inch' },
   { protocol: 'Paraswap',    type: 'commercial', gridX: 32, gridY: 31, tint: [0, 115, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'Odos',        type: 'commercial', gridX: 36, gridY: 33, tint: [138, 43, 226],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'Odos',        type: 'commercial', gridX: 35, gridY: 33, tint: [138, 43, 226],   sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'KyberSwap',   type: 'office',     gridX: 40, gridY: 34, tint: [49, 203, 158],   sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'OpenOcean',   type: 'commercial', gridX: 44, gridY: 32, tint: [0, 119, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'WOOFi',       type: 'commercial', gridX: 30, gridY: 36, tint: [0, 105, 80],     sector: 'aggregator', sprite: 'aggregator_generic' },
@@ -249,7 +296,7 @@ let buildings = [];
 
 // Pedestrian system — tiny people walking between buildings
 let pedestrians = [];
-const MAX_PEDESTRIANS = 500;
+const MAX_PEDESTRIANS = 150;
 
 const PED_TYPES = [
   { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false, charType: 'business-person' },
@@ -262,7 +309,7 @@ const PED_TYPES = [
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
-const MAX_VEHICLES = 120;
+const MAX_VEHICLES = 40;
 
 // ---------------------------------------------------------------------------
 // Boat system — ferry boats on the water representing bridge traffic
@@ -366,11 +413,8 @@ export function worldToScreen(gx, gy) {
 // Neighborhood helpers
 // ---------------------------------------------------------------------------
 export function getNeighborhoodForCell(gx, gy) {
-  for (const n of NEIGHBORHOODS) {
-    const { x1, y1, x2, y2 } = n.bounds;
-    if (gx >= x1 && gx <= x2 && gy >= y1 && gy <= y2) return n;
-  }
-  return null;
+  if (gx < 0 || gx >= 50 || gy < 0 || gy >= 40) return null;
+  return _neighborhoodGrid[gy * 50 + gx] || null;
 }
 
 export function getNeighborhoodStats() {
@@ -493,44 +537,98 @@ function decayAllActivity() {
 // Pedestrian system
 // ---------------------------------------------------------------------------
 
+/**
+ * Build a waypoint path along roads from a building to the nearest road,
+ * then along the road to the destination's nearest road cell, then to the dest.
+ * Returns array of {x,y} screen-space waypoints.
+ */
+function buildRoadPath(fromGx, fromGy, toGx, toGy) {
+  // Find nearest road cell to 'from'
+  const nearRoadFrom = findNearestRoadCell(fromGx, fromGy);
+  // Find nearest road cell to 'to'
+  const nearRoadTo = findNearestRoadCell(toGx, toGy);
+
+  // Waypoints: from → nearRoadFrom → road travel → nearRoadTo → to
+  const waypoints = [];
+  waypoints.push(worldToScreen(fromGx, fromGy));
+  waypoints.push(worldToScreen(nearRoadFrom.gx, nearRoadFrom.gy));
+
+  // Travel along roads: go horizontal first (along road row), then vertical (along road col)
+  // Simple L-shaped path on the road grid
+  if (nearRoadFrom.gx !== nearRoadTo.gx || nearRoadFrom.gy !== nearRoadTo.gy) {
+    // Go to intersection: same x as destination road, same y as origin road
+    waypoints.push(worldToScreen(nearRoadTo.gx, nearRoadFrom.gy));
+    if (nearRoadFrom.gy !== nearRoadTo.gy) {
+      waypoints.push(worldToScreen(nearRoadTo.gx, nearRoadTo.gy));
+    }
+  }
+
+  waypoints.push(worldToScreen(toGx, toGy));
+  return waypoints;
+}
+
+/** Find the nearest road cell to a given grid position. */
+function findNearestRoadCell(gx, gy) {
+  let bestDist = Infinity;
+  let bestGx = gx;
+  let bestGy = gy;
+
+  // Check road rows
+  for (const ry of ROAD_ROW_ARR) {
+    const d = Math.abs(gy - ry);
+    if (d < bestDist) { bestDist = d; bestGx = gx; bestGy = ry; }
+  }
+  // Check road cols
+  for (const cx of ROAD_COL_ARR) {
+    const d = Math.abs(gx - cx);
+    if (d < bestDist) { bestDist = d; bestGx = cx; bestGy = gy; }
+  }
+  return { gx: bestGx, gy: bestGy };
+}
+
 /** Spawn pedestrians proportional to activity. Called each block. */
 function updatePedestrians(txCount) {
   // Spawn new pedestrians based on tx volume
-  const spawnCount = Math.min(Math.floor(txCount / 10), 20);
+  const spawnCount = Math.min(Math.floor(txCount / 10), 10);
   for (let i = 0; i < spawnCount && pedestrians.length < MAX_PEDESTRIANS; i++) {
-    // Pick a random building to start from
     if (buildings.length < 2) continue;
     const fromIdx = Math.floor(Math.random() * buildings.length);
     const from = buildings[fromIdx];
 
-    // Pick a different building in the same or adjacent neighborhood as destination
+    // Pick a different building as destination
     let to;
     let attempts = 0;
     do {
       to = buildings[Math.floor(Math.random() * buildings.length)];
       attempts++;
     } while (to === from && attempts < 10);
-
     if (to === from) continue;
 
-    const startPos = worldToScreen(from.gridX, from.gridY);
-    const endPos = worldToScreen(to.gridX, to.gridY);
-    const dx = endPos.x - startPos.x;
-    const dy = endPos.y - startPos.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
+    // Build waypoint path along roads
+    const waypoints = buildRoadPath(from.gridX, from.gridY, to.gridX, to.gridY);
+    if (waypoints.length < 2) continue;
 
-    // Assign a color based on the origin neighborhood
+    // Compute total path distance
+    let totalDist = 0;
+    for (let w = 1; w < waypoints.length; w++) {
+      const dx = waypoints[w].x - waypoints[w - 1].x;
+      const dy = waypoints[w].y - waypoints[w - 1].y;
+      totalDist += Math.sqrt(dx * dx + dy * dy);
+    }
+
     const neighborhood = getNeighborhoodForCell(from.gridX, from.gridY);
     const color = neighborhood ? neighborhood.color : '#FFFFFF';
 
     pedestrians.push({
-      x: startPos.x,
-      y: startPos.y,
-      targetX: endPos.x,
-      targetY: endPos.y,
-      speed: 0.3 + Math.random() * 0.4, // pixels per frame
+      x: waypoints[0].x,
+      y: waypoints[0].y,
+      targetX: waypoints[1].x,
+      targetY: waypoints[1].y,
+      waypoints,
+      waypointIdx: 1,
+      speed: 0.3 + Math.random() * 0.4,
       progress: 0,
-      totalDist: dist,
+      totalDist,
       color,
       size: 2 + Math.random() * 2,
       spawnTime: Date.now(),
@@ -541,22 +639,21 @@ function updatePedestrians(txCount) {
 
   // Update existing pedestrians
   pedestrians = pedestrians.filter(p => {
-    p.progress += p.speed;
-    if (p.progress >= p.totalDist) return false; // Arrived, remove
-
-    const t = p.progress / p.totalDist;
-    p.x = lerp(p.x, p.targetX, 0.01);
-    p.y = lerp(p.y, p.targetY, 0.01);
-
-    // Actually move toward target
+    // Move toward current waypoint target
     const dx = p.targetX - p.x;
     const dy = p.targetY - p.y;
     const d = Math.sqrt(dx * dx + dy * dy);
+
     if (d > 1) {
       p.x += (dx / d) * p.speed;
       p.y += (dy / d) * p.speed;
+      p.progress += p.speed;
     } else {
-      return false; // Close enough
+      // Reached current waypoint — advance to next
+      p.waypointIdx++;
+      if (p.waypointIdx >= p.waypoints.length) return false; // Arrived at destination
+      p.targetX = p.waypoints[p.waypointIdx].x;
+      p.targetY = p.waypoints[p.waypointIdx].y;
     }
 
     return true;
@@ -571,17 +668,35 @@ function lerp(a, b, t) {
 // Vehicle system
 // ---------------------------------------------------------------------------
 
-/** Spawn vehicles on major "roads" (neighborhood borders) */
+// Road arrays for indexed access (vehicles pick a specific road)
+const ROAD_ROW_ARR = [9, 10, 19, 20, 29, 30];
+const ROAD_COL_ARR = [11, 12, 23, 24, 36, 37];
+
+/** Spawn vehicles ONLY on road corridors (ROAD_ROWS / ROAD_COLS). */
 function updateVehicles(tps) {
   // Spawn new vehicles based on TPS
   const spawnCount = Math.min(Math.floor(tps / 50), 5);
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
-    // Vehicles travel along neighborhood borders (horizontal or vertical lines)
     const isHorizontal = Math.random() > 0.5;
-    const startGx = isHorizontal ? 0 : Math.floor(Math.random() * GRID_COLS);
-    const startGy = isHorizontal ? Math.floor(Math.random() * GRID_ROWS) : 0;
-    const endGx = isHorizontal ? GRID_COLS - 1 : startGx;
-    const endGy = isHorizontal ? startGy : GRID_ROWS - 1;
+    let startGx, startGy, endGx, endGy;
+
+    if (isHorizontal) {
+      // Pick a road ROW, travel full width
+      const roadRow = ROAD_ROW_ARR[Math.floor(Math.random() * ROAD_ROW_ARR.length)];
+      const goRight = Math.random() > 0.5;
+      startGx = goRight ? 0 : GRID_COLS - 1;
+      startGy = roadRow;
+      endGx = goRight ? GRID_COLS - 1 : 0;
+      endGy = roadRow;
+    } else {
+      // Pick a road COL, travel full height
+      const roadCol = ROAD_COL_ARR[Math.floor(Math.random() * ROAD_COL_ARR.length)];
+      const goDown = Math.random() > 0.5;
+      startGx = roadCol;
+      startGy = goDown ? 0 : GRID_ROWS - 1;
+      endGx = roadCol;
+      endGy = goDown ? GRID_ROWS - 1 : 0;
+    }
 
     const startPos = worldToScreen(startGx, startGy);
     const endPos = worldToScreen(endGx, endGy);
@@ -769,24 +884,76 @@ export function getTierConfig(tierName) {
 }
 
 // ---------------------------------------------------------------------------
-// Init — place protocol buildings + fill entire grid
+// Find nearest valid cell that isn't a road or already occupied
+function findNearestValidCell(gx, gy) {
+  for (let r = 1; r <= 5; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = gx + dx;
+        const ny = gy + dy;
+        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS &&
+            !isRoadCell(nx, ny) && !grid[ny * GRID_COLS + nx]) {
+          return { gx: nx, gy: ny };
+        }
+      }
+    }
+  }
+  return { gx, gy };
+}
+
+// Fisher-Yates shuffle
+function shuffleArray(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+}
+
+// Parse hex color to RGB array
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return [r, g, b];
+}
+
+// Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
-  // Phase 1: Place all protocol buildings
-  for (const proto of PROTOCOL_BUILDINGS) {
+  // Phase 1: Place all protocol buildings (sponsors first for priority)
+  const sortedProtos = [...PROTOCOL_BUILDINGS].sort((a, b) => {
+    const aS = a.isSponsor || SPONSORS.includes(a.protocol) ? 1 : 0;
+    const bS = b.isSponsor || SPONSORS.includes(b.protocol) ? 1 : 0;
+    return bS - aS; // Sponsors placed first
+  });
+
+  for (const proto of sortedProtos) {
     const isSponsor = proto.isSponsor || SPONSORS.includes(proto.protocol);
     const importanceScore = calculateImportanceScore(proto.protocol, isSponsor);
     const sizeTier = assignTier(importanceScore);
 
+    // Auto-shift buildings off road cells
+    let gx = proto.gridX;
+    let gy = proto.gridY;
+    if (isRoadCell(gx, gy)) {
+      const shifted = findNearestValidCell(gx, gy);
+      gx = shifted.gx;
+      gy = shifted.gy;
+    }
+
+    // Skip if cell is already occupied (shouldn't happen, but safety check)
+    if (grid[gy * GRID_COLS + gx]) continue;
+
     const building = {
       id: `proto-${proto.protocol}`,
-      gridX: proto.gridX,
-      gridY: proto.gridY,
+      gridX: gx,
+      gridY: gy,
       type: proto.type,
       tint: [...proto.tint],
       txCount: 0,
       gasPrice: 0,
-      spawnTime: Date.now() - Math.random() * 10000, // Stagger for visual variety
+      spawnTime: Date.now() - Math.random() * 10000,
       isDamaged: false,
       damageTime: null,
       variant: Math.floor(Math.random() * 4),
@@ -800,107 +967,158 @@ function initCity() {
       sizeTier,
     };
 
-    grid[proto.gridY * GRID_COLS + proto.gridX] = building;
+    grid[gy * GRID_COLS + gx] = building;
     buildings.push(building);
   }
 
-  // Buffer zone: reserve 8-neighbor cells around sponsor & skyscraper/mega buildings
-  // so filler buildings never crowd or visually block important protocol buildings.
+  // Phase 2: Reserve cells — roads + sponsor clear zones + important building buffers
   const reservedCells = new Set();
-  const bufferDirs = [
-    [-1, -1], [0, -1], [1, -1],
-    [-1,  0],          [1,  0],
-    [-1,  1], [0,  1], [1,  1],
-  ];
+
+  // All road cells are reserved
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      if (isRoadCell(gx, gy)) {
+        reservedCells.add(gy * GRID_COLS + gx);
+      }
+    }
+  }
+
+  // Sponsor clear zones: 1-cell radius (small breathing room, not excessive)
   for (const b of buildings) {
-    if (b.isSponsor || b.sizeTier === 'skyscraper' || b.sizeTier === 'mega') {
-      for (const [dx, dy] of bufferDirs) {
-        const rx = b.gridX + dx;
-        const ry = b.gridY + dy;
+    if (b.isSponsor) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          if (dx === 0 && dy === 0) continue;
+          const rx = b.gridX + dx;
+          const ry = b.gridY + dy;
+          if (rx >= 0 && rx < GRID_COLS && ry >= 0 && ry < GRID_ROWS) {
+            const idx = ry * GRID_COLS + rx;
+            if (!grid[idx]) reservedCells.add(idx);
+          }
+        }
+      }
+    }
+    // No buffer around skyscrapers — let the city feel packed
+  }
+
+  // Reserve sidewalk cells (no buildings, furniture only)
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      if (isSidewalkCell(gx, gy)) {
+        reservedCells.add(gy * GRID_COLS + gx);
+      }
+    }
+  }
+
+  // Landmark open spaces — reserved per neighborhood
+  for (const lm of NEIGHBORHOOD_LANDMARKS) {
+    const half = Math.floor(lm.size / 2);
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
+        const rx = lm.cx + dx;
+        const ry = lm.cy + dy;
         if (rx >= 0 && rx < GRID_COLS && ry >= 0 && ry < GRID_ROWS) {
-          const idx = ry * GRID_COLS + rx;
-          if (!grid[idx]) {
-            reservedCells.add(idx);
+          const isRoad = ROAD_ROWS.has(ry) || ROAD_COLS.has(rx);
+          if (!isRoad) {
+            reservedCells.add(ry * GRID_COLS + rx);
           }
         }
       }
     }
   }
 
-  // Phase 2: Fill ALL remaining empty cells with generic filler buildings
-  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
+  // Phase 3: Fill LIMITED filler buildings (~250) with spacing
+  const validFillerCells = [];
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
       const cellIdx = gy * GRID_COLS + gx;
-      if (grid[cellIdx]) continue; // Already occupied
-      if (reservedCells.has(cellIdx)) continue; // Buffer zone — keep clear
-
-      const neighborhood = getNeighborhoodForCell(gx, gy);
-      const nColor = neighborhood ? neighborhood.color : '#888888';
-
-      // Parse neighborhood color for tint
-      const hexToRgb = (hex) => {
-        const r = parseInt(hex.slice(1, 3), 16);
-        const g = parseInt(hex.slice(3, 5), 16);
-        const b = parseInt(hex.slice(5, 7), 16);
-        return [r, g, b];
-      };
-      const baseTint = hexToRgb(nColor);
-
-      // Vary the tint slightly for visual variety
-      const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
-
-      // Mixed skyline for depth — some taller filler buildings create realistic city feel
-      const roll = Math.random();
-      let sizeTier, type;
-      if (roll < 0.02) {
-        sizeTier = 'skyscraper'; type = 'office';        // 2% — rare tall towers
-      } else if (roll < 0.08) {
-        sizeTier = 'large'; type = 'office';              // 6% — office towers
-      } else if (roll < 0.30) {
-        sizeTier = 'medium'; type = 'commercial';         // 22% — mid-rise
-      } else {
-        sizeTier = 'tiny'; type = 'residential';          // 70% — low-rise base
-      }
-
-      // Assign neighborhood sprite based on tier and random variant
-      const variantCount = tierVariantCounts[sizeTier] || 8;
-      const variantIdx = Math.floor(Math.random() * variantCount);
-      const spriteKey = neighborhood ? `${neighborhood.id}_${sizeTier}_${variantIdx}` : null;
-
-      const building = {
-        id: `filler-${gx}-${gy}`,
-        gridX: gx,
-        gridY: gy,
-        type,
-        tint,
-        txCount: 0,
-        gasPrice: 0,
-        spawnTime: Date.now() - Math.random() * 10000,
-        isDamaged: false,
-        damageTime: null,
-        variant: Math.floor(Math.random() * 4),
-        protocol: null,
-        permanent: false,
-        activity: Math.random() * 0.15, // Low ambient activity for filler
-        sector: neighborhood ? neighborhood.id : null,
-        sprite: spriteKey,
-        isSponsor: false,
-        importanceScore: 0,
-        sizeTier,
-        buildingStyle: Math.floor(Math.random() * 4), // 0-3 for within-neighborhood variety
-      };
-
-      grid[gy * GRID_COLS + gx] = building;
-      buildings.push(building);
+      if (grid[cellIdx]) continue;
+      if (reservedCells.has(cellIdx)) continue;
+      validFillerCells.push({ gx, gy });
     }
+  }
+
+  shuffleArray(validFillerCells);
+  const MAX_FILLERS = 600;
+  let fillerCount = 0;
+  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
+
+  for (const cell of validFillerCells) {
+    if (fillerCount >= MAX_FILLERS) break;
+    const { gx, gy } = cell;
+
+    const neighborhood = getNeighborhoodForCell(gx, gy);
+
+    // Density gradient: cells closer to neighborhood center have higher building chance
+    if (neighborhood) {
+      const nb = neighborhood.bounds;
+      const ncx = (nb.x1 + nb.x2) / 2;
+      const ncy = (nb.y1 + nb.y2) / 2;
+      const distFromCenter = Math.sqrt((gx - ncx) ** 2 + (gy - ncy) ** 2);
+      const maxDist = Math.sqrt(((nb.x2 - nb.x1) / 2) ** 2 + ((nb.y2 - nb.y1) / 2) ** 2);
+      const centralness = 1 - (distFromCenter / maxDist);
+      // Edge cells have chance of being skipped (left as open space)
+      if (centralness < 0.4 && Math.random() > (0.5 + centralness)) {
+        continue;
+      }
+    }
+
+    const nColor = neighborhood ? neighborhood.color : '#888888';
+    const baseTint = hexToRgb(nColor);
+    const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
+
+    // Size distribution: 40% tiny, 30% medium, 20% large, 10% skyscraper
+    const roll = Math.random();
+    let sizeTier, type;
+    if (roll < 0.10) {
+      sizeTier = 'skyscraper'; type = 'skyscraper';
+    } else if (roll < 0.30) {
+      sizeTier = 'large'; type = 'office';
+    } else if (roll < 0.60) {
+      sizeTier = 'medium'; type = 'commercial';
+    } else {
+      sizeTier = 'tiny'; type = 'residential';
+    }
+    // No gap constraint — pack tightly like a real dense city
+    // Roads provide all the breathing room we need
+
+    const variantCount = tierVariantCounts[sizeTier] || 8;
+    const variantIdx = Math.floor(Math.random() * variantCount);
+    const spriteKey = neighborhood ? `${neighborhood.id}_${sizeTier}_${variantIdx}` : null;
+
+    const building = {
+      id: `filler-${gx}-${gy}`,
+      gridX: gx,
+      gridY: gy,
+      type,
+      tint,
+      txCount: 0,
+      gasPrice: 0,
+      spawnTime: Date.now() - Math.random() * 10000,
+      isDamaged: false,
+      damageTime: null,
+      variant: Math.floor(Math.random() * 4),
+      protocol: null,
+      permanent: false,
+      activity: Math.random() * 0.15,
+      sector: neighborhood ? neighborhood.id : null,
+      sprite: spriteKey,
+      isSponsor: false,
+      importanceScore: 0,
+      sizeTier,
+      buildingStyle: Math.floor(Math.random() * 4),
+    };
+
+    grid[gy * GRID_COLS + gx] = building;
+    buildings.push(building);
+    fillerCount++;
   }
 
   cityStats.totalBuildings = buildings.length;
   cityStats.totalProtocols = PROTOCOL_BUILDINGS.length;
   cityStats.neighborhoodStats = getNeighborhoodStats();
 
-  // Seed initial pedestrians (more now since we have a full city)
+  // Seed initial pedestrians
   for (let i = 0; i < 80; i++) {
     updatePedestrians(100);
   }
