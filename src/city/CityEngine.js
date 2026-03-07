@@ -1287,43 +1287,53 @@ function updateBoats(bridgeTxCount) {
 }
 
 // ---------------------------------------------------------------------------
+// Rank-based tier assignment — protocols sorted by DEFAULT_TVL, assigned by percentile
+// Guarantees: every protocol >= medium (64px), sponsors always mega
+// ---------------------------------------------------------------------------
+const PROTOCOL_TIER_MAP = (() => {
+  const map = {};
+
+  // Sponsors are always mega
+  for (const s of SPONSORS) map[s] = 'mega';
+
+  // Sort non-sponsor protocols by TVL descending
+  const nonSponsors = PROTOCOL_BUILDINGS
+    .filter(p => !SPONSORS.includes(p.protocol))
+    .map(p => ({ name: p.protocol, tvl: DEFAULT_TVL[p.protocol] || 10 }))
+    .sort((a, b) => b.tvl - a.tvl);
+
+  // Assign tiers by rank position
+  nonSponsors.forEach((p, i) => {
+    if (i < 2) map[p.name] = 'mega';              // Top 2 non-sponsors (Arb DAO, Aave)
+    else if (i < 16) map[p.name] = 'skyscraper';  // Next ~14
+    else if (i < 52) map[p.name] = 'large';        // Next ~36
+    else map[p.name] = 'medium';                   // Rest — still 64px, always visible
+  });
+
+  return map;
+})();
+
+// ---------------------------------------------------------------------------
 // Importance scoring & tier assignment
 // ---------------------------------------------------------------------------
 
 function calculateImportanceScore(protocolName, isSponsor) {
+  // Simplified — score is now just for data-driven effects, not tier assignment
   const tvl = liveTvlData[protocolName] || DEFAULT_TVL[protocolName] || 10;
-  const maxTvl = 2000;  // Scale for the biggest protocols
-  const normalizedTvl = Math.min(tvl / maxTvl, 1);
-
-  const txVol = liveTxVolume[protocolName] || 0;
-  const maxTx = 500;
-  const normalizedTx = Math.min(txVol / maxTx, 1);
-
-  // TVL is the primary driver of building scale
-  let score = (normalizedTvl * 0.90) + (normalizedTx * 0.10);
-
-  // Sponsors are ALWAYS mega — they're the hackathon judges
-  if (isSponsor) score = Math.max(score, 0.92);
-  return Math.min(score, 1);
+  return Math.min(tvl / 2000, 1);
 }
 
-function assignTier(score) {
-  if (score >= SIZE_TIERS.mega.minScore) return 'mega';
-  if (score >= SIZE_TIERS.skyscraper.minScore) return 'skyscraper';
-  if (score >= SIZE_TIERS.large.minScore) return 'large';
-  if (score >= SIZE_TIERS.medium.minScore) return 'medium';
-  return 'tiny';
+function assignTier(score, protocolName, isSponsor) {
+  // Rank-based: ignore score, use precomputed map
+  return PROTOCOL_TIER_MAP[protocolName] || 'medium';
 }
 
 function recalculateTiers() {
   for (const b of buildings) {
     if (!b.protocol) continue;
     b.importanceScore = calculateImportanceScore(b.protocol, b.isSponsor);
-    const newTier = assignTier(b.importanceScore);
-    if (newTier !== b.sizeTier) {
-      b.sizeTier = newTier;
-      b.tierChangeTime = Date.now(); // For growth animation
-    }
+    // Tier is fixed by rank — doesn't change with live data
+    // (building SIZE stays constant; EFFECTS like glow scale with data)
   }
 }
 
@@ -1459,7 +1469,7 @@ function initCity() {
   for (const proto of sortedProtos) {
     const isSponsor = proto.isSponsor || SPONSORS.includes(proto.protocol);
     const importanceScore = calculateImportanceScore(proto.protocol, isSponsor);
-    const sizeTier = assignTier(importanceScore);
+    const sizeTier = PROTOCOL_TIER_MAP[proto.protocol] || 'medium';
 
     // Auto-shift buildings off road cells
     let gx = proto.gridX;
@@ -1497,6 +1507,20 @@ function initCity() {
 
     grid[gy * GRID_COLS + gx] = building;
     buildings.push(building);
+
+    // Register multi-cell footprint for skyscraper (2×2) and mega (3×3)
+    const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
+    if (fw > 1 || fh > 1) {
+      for (let dy = 0; dy < fh; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          if (dx === 0 && dy === 0) continue; // anchor cell already set
+          const fx = gx + dx, fy = gy + dy;
+          if (fx < GRID_COLS && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
+            grid[fy * GRID_COLS + fx] = building; // same building ref
+          }
+        }
+      }
+    }
   }
 
   // Phase 2: Reserve cells — roads + sponsor clear zones + important building buffers
