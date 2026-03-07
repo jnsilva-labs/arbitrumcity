@@ -1250,6 +1250,85 @@ function hexToRgb(hex) {
   return [r, g, b];
 }
 
+// ---------------------------------------------------------------------------
+// Skyline gradient — height increases toward city center, decreases toward edges
+// City center ≈ grid position (37, 30)
+// ---------------------------------------------------------------------------
+const CITY_CENTER_X = Math.floor(GRID_COLS / 2);  // 37
+const CITY_CENTER_Y = Math.floor(GRID_ROWS / 2);  // 30
+
+const TIER_RANK = { residential: 0, commercial: 1, office: 2, skyscraper: 3, landmark: 4 };
+
+function getMaxAllowedTier(gx, gy) {
+  const dx = gx - CITY_CENTER_X;
+  const dy = gy - CITY_CENTER_Y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+
+  if (dist < 15) return 'landmark';      // inner core — anything goes
+  if (dist < 22) return 'skyscraper';    // mid-ring
+  if (dist < 30) return 'office';        // outer ring
+  return 'commercial';                    // edge of city — low-rise only
+}
+
+function clampTierToSkyline(desiredTier, gx, gy) {
+  const maxTier = getMaxAllowedTier(gx, gy);
+  const maxRank = TIER_RANK[maxTier] || 0;
+  const desiredRank = TIER_RANK[desiredTier] || 0;
+  if (desiredRank <= maxRank) return desiredTier;
+  // Downgrade to max allowed
+  const tiersByRank = ['residential', 'commercial', 'office', 'skyscraper', 'landmark'];
+  return tiersByRank[maxRank];
+}
+
+// ---------------------------------------------------------------------------
+// Plot position — classify cell as corner/edge/interior of its road-bounded block
+// Used to determine building type preference (corners = commercial, interior = residential)
+// ---------------------------------------------------------------------------
+function getPlotPosition(gx, gy) {
+  // Find nearest roads in each direction
+  let nearestRoadUp = -1, nearestRoadDown = GRID_ROWS;
+  let nearestRoadLeft = -1, nearestRoadRight = GRID_COLS;
+
+  for (const ry of ROAD_ROWS) {
+    if (ry < gy && ry > nearestRoadUp) nearestRoadUp = ry;
+    if (ry > gy && ry < nearestRoadDown) nearestRoadDown = ry;
+  }
+  for (const rx of ROAD_COLS) {
+    if (rx < gx && rx > nearestRoadLeft) nearestRoadLeft = rx;
+    if (rx > gx && rx < nearestRoadRight) nearestRoadRight = rx;
+  }
+
+  const distUp = gy - nearestRoadUp;
+  const distDown = nearestRoadDown - gy;
+  const distLeft = gx - nearestRoadLeft;
+  const distRight = nearestRoadRight - gx;
+
+  // "Near road" = within 2 cells of a road
+  const nearH = distUp <= 2 || distDown <= 2;
+  const nearV = distLeft <= 2 || distRight <= 2;
+
+  if (nearH && nearV) return 'corner';   // near both H and V roads
+  if (nearH || nearV) return 'edge';      // near one road
+  return 'interior';                       // deep inside block
+}
+
+// ---------------------------------------------------------------------------
+// Transition zone — no skyscraper directly adjacent to residential
+// ---------------------------------------------------------------------------
+function hasAdjacentResidential(gx, gy) {
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = gx + dx, ny = gy + dy;
+      if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+        const neighbor = grid[ny * GRID_COLS + nx];
+        if (neighbor && neighbor.type === 'residential') return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
