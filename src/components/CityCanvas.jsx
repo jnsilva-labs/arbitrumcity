@@ -1746,8 +1746,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         for (let gy = 0; gy < rows; gy++) {
           for (let gx = 0; gx < cols; gx++) {
-            if (!isSidewalkCell(gx, gy)) continue;
-            if (occupiedCells.has(`${gx},${gy}`)) continue;
+            // Place furniture on sidewalks AND any unoccupied non-road cell
+            // With fillers slashed from 3000→300, freed space becomes urban life
+            const isOccupied = occupiedCells.has(`${gx},${gy}`);
+            const isRoad = ROAD_ROWS.includes(gy) || ROAD_COLS.includes(gx);
+            if (isOccupied || isRoad) continue;
             if (landmarkCells.has(`${gx},${gy}`)) continue;
 
             const pos = worldToScreen(gx, gy);
@@ -1759,7 +1762,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             if (kit === 'tech') {
               // Tech kit: neon lamps, data terminals
-              if (hash < 25) {
+              if (hash < 35) {
                 // Neon lamp with neighborhood-colored glow
                 pg.stroke(60, 60, 80, 180); pg.strokeWeight(0.8);
                 pg.line(pos.x, pos.y, pos.x, pos.y - 14);
@@ -1769,7 +1772,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 // Neon ground glow
                 pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 25);
                 pg.ellipse(pos.x, pos.y, 18, 9);
-              } else if (hash < 40) {
+              } else if (hash < 55) {
                 // Data terminal — small blinking box
                 pg.noStroke();
                 pg.fill(30, 35, 50, 200);
@@ -1777,7 +1780,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 // Screen glow
                 pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 120);
                 pg.rect(pos.x - 1.5, pos.y - 4.5, 3, 2);
-              } else if (hash < 48) {
+              } else if (hash < 70) {
                 // Tech bench — metal with LED strip
                 pg.noStroke();
                 pg.fill(60, 65, 80, 160);
@@ -1787,7 +1790,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             } else if (kit === 'nature') {
               // Nature kit: cherry/pine/oak trees, stone benches, flower beds
-              if (hash < 25) {
+              if (hash < 35) {
                 // Rotating tree types based on position
                 const treeType = (gx + gy) % 3;
                 pg.noStroke();
@@ -1818,14 +1821,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                   pg.fill(40, 100, 40, 120);
                   pg.ellipse(pos.x, pos.y - 11, 4, 3);
                 }
-              } else if (hash < 38) {
+              } else if (hash < 55) {
                 // Stone bench
                 pg.noStroke();
                 pg.fill(90, 85, 80, 160);
                 pg.rect(pos.x - 3, pos.y - 1, 6, 2);
                 pg.fill(110, 105, 100, 130);
                 pg.rect(pos.x - 3, pos.y - 2, 6, 1);
-              } else if (hash < 48) {
+              } else if (hash < 70) {
                 // Flower bed
                 pg.noStroke();
                 pg.fill(15, 45, 20, 170);
@@ -1840,7 +1843,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             } else {
               // Urban kit: street lamps, metal benches, food carts
-              if (hash < 25) {
+              if (hash < 35) {
                 // Street lamp with warm glow
                 pg.stroke(80, 80, 90, 180);
                 pg.strokeWeight(0.8);
@@ -1850,14 +1853,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 pg.ellipse(pos.x, pos.y - 12, 4, 3);
                 pg.fill(255, 220, 120, 22);
                 pg.ellipse(pos.x, pos.y, 16, 8);
-              } else if (hash < 40) {
+              } else if (hash < 55) {
                 // Metal bench
                 pg.noStroke();
                 pg.fill(70, 70, 80, 160);
                 pg.rect(pos.x - 3, pos.y - 1, 6, 2);
                 pg.fill(90, 90, 100, 130);
                 pg.rect(pos.x - 3, pos.y - 2, 6, 1);
-              } else if (hash < 48 && (nId === 'aggregator' || nId === 'gaming' || nId === 'social' || nId === 'perps')) {
+              } else if (hash < 70 && (nId === 'aggregator' || nId === 'gaming' || nId === 'social' || nId === 'perps')) {
                 // Food cart — lively commercial neighborhoods
                 pg.noStroke();
                 pg.fill(160, 80, 40, 180);
