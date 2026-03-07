@@ -1,22 +1,31 @@
 // CityEngine.js — Arbitrum Metropolis engine
-// 50x40 grid, 12 neighborhoods, 80+ protocol buildings, pedestrian/vehicle systems
+// 75x60 grid, 12 neighborhoods, 80+ protocol buildings, pedestrian/vehicle systems
 
 // Grid dimensions
-const GRID_COLS = 50;
-const GRID_ROWS = 40;
+export const GRID_COLS = 75;
+export const GRID_ROWS = 60;
 
 // Road corridors — SACRED, no buildings ever placed here
-// 2-wide avenues at neighborhood boundaries
-export const ROAD_ROWS = new Set([9, 10, 19, 20, 29, 30]);
-export const ROAD_COLS = new Set([11, 12, 23, 24, 36, 37]);
+// 1-tile-wide avenues every 6th cell
+export const ROAD_ROWS = new Set([5, 11, 17, 23, 29, 35, 41, 47, 53, 59]);
+export const ROAD_COLS = new Set([5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71]);
 
 export function isRoadCell(gx, gy) {
   return ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
 }
 
 // Sidewalk cells — 1-cell buffer on each side of every road
-export const SIDEWALK_ROWS = new Set([8, 11, 18, 21, 28, 31]);
-export const SIDEWALK_COLS = new Set([10, 13, 22, 25, 35, 38]);
+function computeSidewalks(roadSet, maxVal) {
+  const sw = new Set();
+  for (const r of roadSet) {
+    if (r - 1 >= 0) sw.add(r - 1);
+    if (r + 1 < maxVal) sw.add(r + 1);
+  }
+  for (const r of roadSet) sw.delete(r);
+  return sw;
+}
+export const SIDEWALK_ROWS = computeSidewalks(ROAD_ROWS, GRID_ROWS);
+export const SIDEWALK_COLS = computeSidewalks(ROAD_COLS, GRID_COLS);
 
 export function isSidewalkCell(gx, gy) {
   const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
@@ -117,30 +126,34 @@ export const NEIGHBORHOOD_STYLES = {
 };
 
 // ---------------------------------------------------------------------------
-// Neighborhoods — twelve districts that partition the 50x40 grid
+// Neighborhoods — twelve districts that partition the 75x60 grid
 // ---------------------------------------------------------------------------
 export const NEIGHBORHOODS = [
-  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 11, y2: 9  }, color: '#12AAFF' },
-  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 12, y1: 0,  x2: 23, y2: 9  }, color: '#9B59B6' },
-  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 24, y1: 0,  x2: 35, y2: 9  }, color: '#FFCF46' },
-  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 36, y1: 0,  x2: 49, y2: 9  }, color: '#E74C3C' },
-  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 10, x2: 12, y2: 19 }, color: '#2BC672' },
-  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 13, y1: 10, x2: 24, y2: 19 }, color: '#00D4FF' },
-  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 25, y1: 10, x2: 37, y2: 19 }, color: '#FF007A' },
-  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 38, y1: 10, x2: 49, y2: 19 }, color: '#9DCCED' },
-  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 20, x2: 24, y2: 29 }, color: '#DAA520' },
-  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 25, y1: 20, x2: 49, y2: 29 }, color: '#213147' },
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 30, x2: 24, y2: 39 }, color: '#1E90FF' },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 25, y1: 30, x2: 49, y2: 39 }, color: '#FF6B35' },
+  // Row 1 (y: 0-14)
+  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 17, y2: 14 }, color: '#12AAFF' },
+  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 18, y1: 0,  x2: 35, y2: 14 }, color: '#9B59B6' },
+  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 36, y1: 0,  x2: 53, y2: 14 }, color: '#FFCF46' },
+  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 54, y1: 0,  x2: 74, y2: 14 }, color: '#E74C3C' },
+  // Row 2 (y: 15-29)
+  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 15, x2: 17, y2: 29 }, color: '#2BC672' },
+  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 18, y1: 15, x2: 35, y2: 29 }, color: '#00D4FF' },
+  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 36, y1: 15, x2: 53, y2: 29 }, color: '#FF007A' },
+  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 54, y1: 15, x2: 74, y2: 29 }, color: '#9DCCED' },
+  // Row 3 (y: 30-44)
+  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 35, y2: 44 }, color: '#DAA520' },
+  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 36, y1: 30, x2: 74, y2: 44 }, color: '#213147' },
+  // Row 4 (y: 45-59)
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 59 }, color: '#1E90FF' },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 74, y2: 59 }, color: '#FF6B35' },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
-const _neighborhoodGrid = new Array(50 * 40);
+const _neighborhoodGrid = new Array(GRID_COLS * GRID_ROWS);
 for (const n of NEIGHBORHOODS) {
   const { x1, y1, x2, y2 } = n.bounds;
   for (let gy = y1; gy <= y2; gy++) {
     for (let gx = x1; gx <= x2; gx++) {
-      _neighborhoodGrid[gy * 50 + gx] = n;
+      _neighborhoodGrid[gy * GRID_COLS + gx] = n;
     }
   }
 }
@@ -169,122 +182,122 @@ export const NEIGHBORHOOD_LANDMARKS = NEIGHBORHOODS.map(n => {
 // and an optional sprite key for PixelLab-generated assets
 // ---------------------------------------------------------------------------
 export const PROTOCOL_BUILDINGS = [
-  // === DeFi District (0-11, 0-9) ===
-  { protocol: 'Uniswap',     type: 'skyscraper', gridX: 2,  gridY: 2,  tint: [255, 0, 122],   sector: 'defi',    sprite: 'uniswap' },
-  { protocol: 'Camelot',     type: 'skyscraper', gridX: 5,  gridY: 1,  tint: [255, 175, 29],   sector: 'defi',    sprite: 'camelot' },
-  { protocol: 'SushiSwap',   type: 'office',     gridX: 8,  gridY: 3,  tint: [241, 79, 155],   sector: 'defi',    sprite: 'sushiswap' },
-  { protocol: 'Curve',       type: 'office',     gridX: 3,  gridY: 5,  tint: [0, 55, 255],     sector: 'defi',    sprite: 'curve' },
-  { protocol: 'Balancer',    type: 'office',     gridX: 7,  gridY: 6,  tint: [120, 100, 255],  sector: 'defi',    sprite: 'balancer' },
-  { protocol: 'Trader Joe',  type: 'commercial', gridX: 10, gridY: 4,  tint: [232, 65, 66],    sector: 'defi',    sprite: 'trader_joe' },
-  { protocol: 'Ramses',      type: 'commercial', gridX: 1,  gridY: 8,  tint: [255, 215, 0],    sector: 'defi',    sprite: 'ramses' },
-  { protocol: 'PancakeSwap', type: 'commercial', gridX: 9,  gridY: 8,  tint: [210, 160, 60],   sector: 'defi',    sprite: 'pancakeswap' },
+  // === DeFi District (0-17, 0-14) ===
+  { protocol: 'Uniswap',     type: 'skyscraper', gridX: 3,  gridY: 3,  tint: [255, 0, 122],   sector: 'defi',    sprite: 'uniswap' },
+  { protocol: 'Camelot',     type: 'skyscraper', gridX: 8,  gridY: 2,  tint: [255, 175, 29],   sector: 'defi',    sprite: 'camelot' },
+  { protocol: 'SushiSwap',   type: 'office',     gridX: 13, gridY: 3,  tint: [241, 79, 155],   sector: 'defi',    sprite: 'sushiswap' },
+  { protocol: 'Curve',       type: 'office',     gridX: 3,  gridY: 7,  tint: [0, 55, 255],     sector: 'defi',    sprite: 'curve' },
+  { protocol: 'Balancer',    type: 'office',     gridX: 9,  gridY: 7,  tint: [120, 100, 255],  sector: 'defi',    sprite: 'balancer' },
+  { protocol: 'Trader Joe',  type: 'commercial', gridX: 14, gridY: 7,  tint: [232, 65, 66],    sector: 'defi',    sprite: 'trader_joe' },
+  { protocol: 'Ramses',      type: 'commercial', gridX: 1,  gridY: 13, tint: [255, 215, 0],    sector: 'defi',    sprite: 'ramses' },
+  { protocol: 'PancakeSwap', type: 'commercial', gridX: 13, gridY: 13, tint: [210, 160, 60],   sector: 'defi',    sprite: 'pancakeswap' },
 
-  // === Lending Quarter (12-23, 0-9) ===
-  { protocol: 'Aave',        type: 'skyscraper', gridX: 14, gridY: 2,  tint: [182, 80, 158],   sector: 'lending', sprite: 'aave' },
-  { protocol: 'Compound',    type: 'office',     gridX: 17, gridY: 1,  tint: [0, 211, 149],    sector: 'lending', sprite: 'compound' },
-  { protocol: 'Radiant',     type: 'office',     gridX: 20, gridY: 3,  tint: [29, 184, 224],   sector: 'lending', sprite: 'radiant' },
-  { protocol: 'Morpho',      type: 'office',     gridX: 15, gridY: 5,  tint: [0, 82, 255],     sector: 'lending', sprite: 'morpho' },
-  { protocol: 'Silo',        type: 'commercial', gridX: 22, gridY: 6,  tint: [59, 130, 246],   sector: 'lending', sprite: 'silo' },
-  { protocol: 'Dolomite',    type: 'commercial', gridX: 18, gridY: 7,  tint: [100, 200, 255],  sector: 'lending', sprite: 'lending_generic' },
-  { protocol: 'Euler',       type: 'commercial', gridX: 13, gridY: 8,  tint: [232, 69, 69],    sector: 'lending', sprite: 'lending_generic' },
-  { protocol: 'Fluid',       type: 'office',     gridX: 21, gridY: 8,  tint: [0, 150, 255],    sector: 'lending', sprite: 'lending_generic' },
+  // === Lending Quarter (18-35, 0-14) ===
+  { protocol: 'Aave',        type: 'skyscraper', gridX: 21, gridY: 3,  tint: [182, 80, 158],   sector: 'lending', sprite: 'aave' },
+  { protocol: 'Compound',    type: 'office',     gridX: 26, gridY: 2,  tint: [0, 211, 149],    sector: 'lending', sprite: 'compound' },
+  { protocol: 'Radiant',     type: 'office',     gridX: 31, gridY: 3,  tint: [29, 184, 224],   sector: 'lending', sprite: 'radiant' },
+  { protocol: 'Morpho',      type: 'office',     gridX: 21, gridY: 7,  tint: [0, 82, 255],     sector: 'lending', sprite: 'morpho' },
+  { protocol: 'Silo',        type: 'commercial', gridX: 33, gridY: 9,  tint: [59, 130, 246],   sector: 'lending', sprite: 'silo' },
+  { protocol: 'Dolomite',    type: 'commercial', gridX: 25, gridY: 9,  tint: [100, 200, 255],  sector: 'lending', sprite: 'lending_generic' },
+  { protocol: 'Euler',       type: 'commercial', gridX: 19, gridY: 13, tint: [232, 69, 69],    sector: 'lending', sprite: 'lending_generic' },
+  { protocol: 'Fluid',       type: 'office',     gridX: 31, gridY: 13, tint: [0, 150, 255],    sector: 'lending', sprite: 'lending_generic' },
 
-  // === Derivatives Row (24-35, 0-9) ===
-  { protocol: 'GMX',         type: 'landmark',   gridX: 26, gridY: 2,  tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
-  { protocol: 'Gains',       type: 'office',     gridX: 29, gridY: 1,  tint: [90, 224, 108],   sector: 'derivatives', sprite: 'gains' },
-  { protocol: 'Vertex',      type: 'office',     gridX: 32, gridY: 3,  tint: [99, 102, 241],   sector: 'derivatives', sprite: 'vertex' },
-  { protocol: 'Vela',        type: 'commercial', gridX: 27, gridY: 5,  tint: [168, 85, 247],   sector: 'derivatives', sprite: 'derivatives_generic' },
-  { protocol: 'MUX',         type: 'commercial', gridX: 34, gridY: 4,  tint: [255, 165, 0],    sector: 'derivatives', sprite: 'derivatives_generic' },
-  { protocol: 'HMX',         type: 'commercial', gridX: 30, gridY: 7,  tint: [50, 205, 50],    sector: 'derivatives', sprite: 'derivatives_generic' },
-  { protocol: 'Synthetix',   type: 'office',     gridX: 25, gridY: 8,  tint: [0, 217, 254],    sector: 'derivatives', sprite: 'synthetix' },
-  { protocol: 'Orderly',     type: 'commercial', gridX: 33, gridY: 8,  tint: [128, 0, 255],    sector: 'derivatives', sprite: 'derivatives_generic' },
+  // === Derivatives Row (36-53, 0-14) ===
+  { protocol: 'GMX',         type: 'landmark',   gridX: 39, gridY: 3,  tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
+  { protocol: 'Gains',       type: 'office',     gridX: 44, gridY: 2,  tint: [90, 224, 108],   sector: 'derivatives', sprite: 'gains' },
+  { protocol: 'Vertex',      type: 'office',     gridX: 49, gridY: 3,  tint: [99, 102, 241],   sector: 'derivatives', sprite: 'vertex' },
+  { protocol: 'Vela',        type: 'commercial', gridX: 39, gridY: 7,  tint: [168, 85, 247],   sector: 'derivatives', sprite: 'derivatives_generic' },
+  { protocol: 'MUX',         type: 'commercial', gridX: 50, gridY: 7,  tint: [255, 165, 0],    sector: 'derivatives', sprite: 'derivatives_generic' },
+  { protocol: 'HMX',         type: 'commercial', gridX: 43, gridY: 9,  tint: [50, 205, 50],    sector: 'derivatives', sprite: 'derivatives_generic' },
+  { protocol: 'Synthetix',   type: 'office',     gridX: 37, gridY: 13, tint: [0, 217, 254],    sector: 'derivatives', sprite: 'synthetix' },
+  { protocol: 'Orderly',     type: 'commercial', gridX: 49, gridY: 13, tint: [128, 0, 255],    sector: 'derivatives', sprite: 'derivatives_generic' },
 
-  // === Options Alley (36-49, 0-9) ===
-  { protocol: 'Stryke',      type: 'skyscraper', gridX: 38, gridY: 2,  tint: [220, 20, 60],    sector: 'options', sprite: 'stryke' },
-  { protocol: 'Premia',      type: 'office',     gridX: 41, gridY: 1,  tint: [82, 148, 254],   sector: 'options', sprite: 'premia' },
-  { protocol: 'Jones DAO',   type: 'office',     gridX: 44, gridY: 3,  tint: [255, 140, 0],    sector: 'options', sprite: 'jones' },
-  { protocol: 'Y2K',         type: 'commercial', gridX: 39, gridY: 5,  tint: [148, 0, 211],    sector: 'options', sprite: 'options_generic' },
-  { protocol: 'Lyra',        type: 'commercial', gridX: 47, gridY: 4,  tint: [0, 255, 190],    sector: 'options', sprite: 'options_generic' },
-  { protocol: 'Rysk',        type: 'commercial', gridX: 42, gridY: 7,  tint: [255, 99, 71],    sector: 'options', sprite: 'options_generic' },
+  // === Options Alley (54-74, 0-14) ===
+  { protocol: 'Stryke',      type: 'skyscraper', gridX: 57, gridY: 3,  tint: [220, 20, 60],    sector: 'options', sprite: 'stryke' },
+  { protocol: 'Premia',      type: 'office',     gridX: 62, gridY: 2,  tint: [82, 148, 254],   sector: 'options', sprite: 'premia' },
+  { protocol: 'Jones DAO',   type: 'office',     gridX: 67, gridY: 3,  tint: [255, 140, 0],    sector: 'options', sprite: 'jones' },
+  { protocol: 'Y2K',         type: 'commercial', gridX: 57, gridY: 7,  tint: [148, 0, 211],    sector: 'options', sprite: 'options_generic' },
+  { protocol: 'Lyra',        type: 'commercial', gridX: 69, gridY: 7,  tint: [0, 255, 190],    sector: 'options', sprite: 'options_generic' },
+  { protocol: 'Rysk',        type: 'commercial', gridX: 61, gridY: 9,  tint: [255, 99, 71],    sector: 'options', sprite: 'options_generic' },
 
-  // === Yield Gardens (0-12, 10-19) ===
-  { protocol: 'Pendle',      type: 'skyscraper', gridX: 2,  gridY: 12, tint: [27, 227, 194],   sector: 'yield',  sprite: 'pendle' },
-  { protocol: 'Beefy',       type: 'office',     gridX: 5,  gridY: 11, tint: [89, 167, 62],    sector: 'yield',  sprite: 'beefy' },
-  { protocol: 'Yearn',       type: 'office',     gridX: 8,  gridY: 13, tint: [0, 105, 217],    sector: 'yield',  sprite: 'yearn' },
-  { protocol: 'Convex',      type: 'commercial', gridX: 10, gridY: 14, tint: [59, 62, 64],     sector: 'yield',  sprite: 'yield_generic' },
-  { protocol: 'Plutus',      type: 'office',     gridX: 3,  gridY: 16, tint: [100, 0, 200],    sector: 'yield',  sprite: 'yield_generic' },
-  { protocol: 'Aura',        type: 'commercial', gridX: 7,  gridY: 17, tint: [123, 97, 255],   sector: 'yield',  sprite: 'yield_generic' },
-  { protocol: 'Contango',    type: 'commercial', gridX: 10, gridY: 18, tint: [255, 223, 0],    sector: 'yield',  sprite: 'yield_generic' },
+  // === Yield Gardens (0-17, 15-29) ===
+  { protocol: 'Pendle',      type: 'skyscraper', gridX: 2,  gridY: 19, tint: [27, 227, 194],   sector: 'yield',  sprite: 'pendle' },
+  { protocol: 'Beefy',       type: 'office',     gridX: 7,  gridY: 15, tint: [89, 167, 62],    sector: 'yield',  sprite: 'beefy' },
+  { protocol: 'Yearn',       type: 'office',     gridX: 9,  gridY: 19, tint: [0, 105, 217],    sector: 'yield',  sprite: 'yearn' },
+  { protocol: 'Convex',      type: 'commercial', gridX: 14, gridY: 21, tint: [59, 62, 64],     sector: 'yield',  sprite: 'yield_generic' },
+  { protocol: 'Plutus',      type: 'office',     gridX: 3,  gridY: 25, tint: [100, 0, 200],    sector: 'yield',  sprite: 'yield_generic' },
+  { protocol: 'Aura',        type: 'commercial', gridX: 9,  gridY: 25, tint: [123, 97, 255],   sector: 'yield',  sprite: 'yield_generic' },
+  { protocol: 'Contango',    type: 'commercial', gridX: 14, gridY: 27, tint: [255, 223, 0],    sector: 'yield',  sprite: 'yield_generic' },
 
-  // === Bridge District (13-24, 10-19) ===
-  { protocol: 'Stargate',    type: 'skyscraper', gridX: 15, gridY: 12, tint: [183, 196, 211],  sector: 'bridge', sprite: 'stargate' },
-  { protocol: 'LayerZero',   type: 'landmark',   gridX: 18, gridY: 11, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
-  { protocol: 'Hop',         type: 'office',     gridX: 21, gridY: 13, tint: [199, 126, 255],  sector: 'bridge', sprite: 'hop' },
-  { protocol: 'Across',      type: 'commercial', gridX: 14, gridY: 15, tint: [106, 207, 105],  sector: 'bridge', sprite: 'bridge_generic' },
-  { protocol: 'Synapse',     type: 'commercial', gridX: 22, gridY: 14, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
-  { protocol: 'Wormhole',    type: 'office',     gridX: 17, gridY: 17, tint: [0, 198, 255],    sector: 'bridge', sprite: 'wormhole' },
-  { protocol: 'Celer',       type: 'commercial', gridX: 20, gridY: 18, tint: [255, 255, 255],  sector: 'bridge', sprite: 'bridge_generic' },
-  { protocol: 'Axelar',      type: 'commercial', gridX: 22, gridY: 16, tint: [25, 30, 41],     sector: 'bridge', sprite: 'bridge_generic' },
+  // === Bridge District (18-35, 15-29) ===
+  { protocol: 'Stargate',    type: 'skyscraper', gridX: 20, gridY: 19, tint: [183, 196, 211],  sector: 'bridge', sprite: 'stargate' },
+  { protocol: 'LayerZero',   type: 'landmark',   gridX: 25, gridY: 15, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
+  { protocol: 'Hop',         type: 'office',     gridX: 31, gridY: 19, tint: [199, 126, 255],  sector: 'bridge', sprite: 'hop' },
+  { protocol: 'Across',      type: 'commercial', gridX: 19, gridY: 21, tint: [106, 207, 105],  sector: 'bridge', sprite: 'bridge_generic' },
+  { protocol: 'Synapse',     type: 'commercial', gridX: 32, gridY: 21, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
+  { protocol: 'Wormhole',    type: 'office',     gridX: 25, gridY: 25, tint: [0, 198, 255],    sector: 'bridge', sprite: 'wormhole' },
+  { protocol: 'Celer',       type: 'commercial', gridX: 27, gridY: 25, tint: [255, 255, 255],  sector: 'bridge', sprite: 'bridge_generic' },
+  { protocol: 'Axelar',      type: 'commercial', gridX: 31, gridY: 25, tint: [25, 30, 41],     sector: 'bridge', sprite: 'bridge_generic' },
 
-  // === NFT & Gaming Zone (25-37, 10-19) ===
-  { protocol: 'Treasure',    type: 'skyscraper', gridX: 27, gridY: 12, tint: [220, 38, 38],    sector: 'gaming', sprite: 'treasure' },
-  { protocol: 'Pirate Nation',type:'office',     gridX: 30, gridY: 11, tint: [59, 130, 246],   sector: 'gaming', sprite: 'gaming_generic' },
-  { protocol: 'Xai',         type: 'skyscraper', gridX: 33, gridY: 13, tint: [239, 68, 68],    sector: 'gaming', sprite: 'xai' },
-  { protocol: 'Sanko',       type: 'commercial', gridX: 35, gridY: 14, tint: [34, 197, 94],    sector: 'gaming', sprite: 'gaming_generic' },
-  { protocol: 'Magic Eden',  type: 'office',     gridX: 28, gridY: 16, tint: [229, 66, 255],   sector: 'gaming', sprite: 'gaming_generic' },
-  { protocol: 'Smol Brains', type: 'commercial', gridX: 31, gridY: 17, tint: [147, 51, 234],   sector: 'gaming', sprite: 'gaming_generic' },
-  { protocol: 'GAM3S',       type: 'commercial', gridX: 35, gridY: 18, tint: [0, 255, 127],    sector: 'gaming', sprite: 'gaming_generic' },
+  // === NFT & Gaming Zone (36-53, 15-29) ===
+  { protocol: 'Treasure',    type: 'skyscraper', gridX: 38, gridY: 19, tint: [220, 38, 38],    sector: 'gaming', sprite: 'treasure' },
+  { protocol: 'Pirate Nation',type:'office',     gridX: 43, gridY: 15, tint: [59, 130, 246],   sector: 'gaming', sprite: 'gaming_generic' },
+  { protocol: 'Xai',         type: 'skyscraper', gridX: 45, gridY: 19, tint: [239, 68, 68],    sector: 'gaming', sprite: 'xai' },
+  { protocol: 'Sanko',       type: 'commercial', gridX: 50, gridY: 21, tint: [34, 197, 94],    sector: 'gaming', sprite: 'gaming_generic' },
+  { protocol: 'Magic Eden',  type: 'office',     gridX: 39, gridY: 25, tint: [229, 66, 255],   sector: 'gaming', sprite: 'gaming_generic' },
+  { protocol: 'Smol Brains', type: 'commercial', gridX: 45, gridY: 26, tint: [147, 51, 234],   sector: 'gaming', sprite: 'gaming_generic' },
+  { protocol: 'GAM3S',       type: 'commercial', gridX: 50, gridY: 27, tint: [0, 255, 127],    sector: 'gaming', sprite: 'gaming_generic' },
 
-  // === Infrastructure Hub (38-49, 10-19) ===
-  { protocol: 'Chainlink',   type: 'skyscraper', gridX: 40, gridY: 12, tint: [55, 91, 210],    sector: 'infra',  sprite: 'chainlink' },
-  { protocol: 'The Graph',   type: 'office',     gridX: 43, gridY: 11, tint: [108, 63, 220],   sector: 'infra',  sprite: 'thegraph' },
-  { protocol: 'Livepeer',    type: 'office',     gridX: 46, gridY: 13, tint: [0, 235, 136],    sector: 'infra',  sprite: 'livepeer' },
-  { protocol: 'Pyth',        type: 'commercial', gridX: 39, gridY: 15, tint: [110, 69, 226],   sector: 'infra',  sprite: 'pyth' },
-  { protocol: 'Safe',        type: 'office',     gridX: 48, gridY: 14, tint: [18, 255, 128],   sector: 'infra',  sprite: 'safe' },
-  { protocol: 'Forta',       type: 'commercial', gridX: 42, gridY: 17, tint: [107, 63, 244],   sector: 'infra',  sprite: 'safe' },
-  { protocol: 'Orbit',       type: 'landmark',   gridX: 45, gridY: 16, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
+  // === Infrastructure Hub (54-74, 15-29) ===
+  { protocol: 'Chainlink',   type: 'skyscraper', gridX: 57, gridY: 19, tint: [55, 91, 210],    sector: 'infra',  sprite: 'chainlink' },
+  { protocol: 'The Graph',   type: 'office',     gridX: 61, gridY: 15, tint: [108, 63, 220],   sector: 'infra',  sprite: 'thegraph' },
+  { protocol: 'Livepeer',    type: 'office',     gridX: 69, gridY: 20, tint: [0, 235, 136],    sector: 'infra',  sprite: 'livepeer' },
+  { protocol: 'Pyth',        type: 'commercial', gridX: 55, gridY: 21, tint: [110, 69, 226],   sector: 'infra',  sprite: 'pyth' },
+  { protocol: 'Safe',        type: 'office',     gridX: 73, gridY: 20, tint: [18, 255, 128],   sector: 'infra',  sprite: 'safe' },
+  { protocol: 'Forta',       type: 'commercial', gridX: 61, gridY: 26, tint: [107, 63, 244],   sector: 'infra',  sprite: 'safe' },
+  { protocol: 'Orbit',       type: 'landmark',   gridX: 67, gridY: 25, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
 
   // === SPONSOR LANDMARKS — Premium positions ===
-  { protocol: 'Alchemy',         type: 'landmark', gridX: 47, gridY: 12, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
-  { protocol: 'Dune',            type: 'landmark', gridX: 41, gridY: 15, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
-  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 10, gridY: 25, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
-  { protocol: 'Fhenix',          type: 'landmark', gridX: 46, gridY: 6,  tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
+  { protocol: 'Alchemy',         type: 'landmark', gridX: 69, gridY: 19, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
+  { protocol: 'Dune',            type: 'landmark', gridX: 57, gridY: 21, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
+  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 15, gridY: 38, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
+  { protocol: 'Fhenix',          type: 'landmark', gridX: 69, gridY: 9,  tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
 
-  // === RWA Boulevard (0-24, 20-29) ===
-  { protocol: 'Ondo',        type: 'skyscraper', gridX: 3,  gridY: 22, tint: [0, 60, 120],     sector: 'rwa',    sprite: 'ondo' },
-  { protocol: 'Spiko',       type: 'office',     gridX: 7,  gridY: 21, tint: [0, 120, 200],    sector: 'rwa',    sprite: 'rwa_generic' },
-  { protocol: 'BUIDL',       type: 'skyscraper', gridX: 10, gridY: 23, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'rwa_generic' },
-  { protocol: 'OpenEden',    type: 'commercial', gridX: 15, gridY: 24, tint: [0, 200, 100],    sector: 'rwa',    sprite: 'rwa_generic' },
-  { protocol: 'Centrifuge',  type: 'office',     gridX: 19, gridY: 22, tint: [207, 179, 0],    sector: 'rwa',    sprite: 'rwa_generic' },
-  { protocol: 'Maple',       type: 'commercial', gridX: 22, gridY: 25, tint: [180, 60, 60],    sector: 'lending', sprite: 'lending_generic' },
-  { protocol: 'Frax',        type: 'office',     gridX: 5,  gridY: 26, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'frax' },
-  { protocol: 'Overnight',   type: 'commercial', gridX: 17, gridY: 27, tint: [28, 76, 246],    sector: 'rwa',    sprite: 'rwa_generic' },
+  // === RWA Boulevard (0-35, 30-44) ===
+  { protocol: 'Ondo',        type: 'skyscraper', gridX: 3,  gridY: 32, tint: [0, 60, 120],     sector: 'rwa',    sprite: 'ondo' },
+  { protocol: 'Spiko',       type: 'office',     gridX: 9,  gridY: 31, tint: [0, 120, 200],    sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'BUIDL',       type: 'skyscraper', gridX: 13, gridY: 33, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'OpenEden',    type: 'commercial', gridX: 21, gridY: 37, tint: [0, 200, 100],    sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'Centrifuge',  type: 'office',     gridX: 27, gridY: 32, tint: [207, 179, 0],    sector: 'rwa',    sprite: 'rwa_generic' },
+  { protocol: 'Maple',       type: 'commercial', gridX: 32, gridY: 38, tint: [180, 60, 60],    sector: 'lending', sprite: 'lending_generic' },
+  { protocol: 'Frax',        type: 'office',     gridX: 7,  gridY: 39, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'frax' },
+  { protocol: 'Overnight',   type: 'commercial', gridX: 25, gridY: 39, tint: [28, 76, 246],    sector: 'rwa',    sprite: 'rwa_generic' },
 
-  // === Governance Plaza (25-49, 20-29) ===
-  { protocol: 'Arbitrum DAO',type:'landmark',    gridX: 38, gridY: 24, tint: [33, 49, 71],     sector: 'governance', sprite: 'arbitrum_dao' },
-  { protocol: 'Tally',       type: 'office',     gridX: 30, gridY: 22, tint: [38, 39, 50],     sector: 'governance', sprite: 'governance_generic' },
-  { protocol: 'Snapshot',    type: 'office',     gridX: 34, gridY: 21, tint: [255, 176, 46],   sector: 'governance', sprite: 'snapshot' },
-  { protocol: 'Galxe',       type: 'commercial', gridX: 40, gridY: 23, tint: [255, 255, 255],  sector: 'governance', sprite: 'governance_generic' },
-  { protocol: 'Sperax',      type: 'commercial', gridX: 27, gridY: 25, tint: [2, 112, 255],    sector: 'governance', sprite: 'governance_generic' },
-  { protocol: 'Layer3',      type: 'commercial', gridX: 44, gridY: 26, tint: [155, 89, 182],   sector: 'governance', sprite: 'governance_generic' },
+  // === Governance Plaza (36-74, 30-44) ===
+  { protocol: 'Arbitrum DAO',type:'landmark',    gridX: 56, gridY: 37, tint: [33, 49, 71],     sector: 'governance', sprite: 'arbitrum_dao' },
+  { protocol: 'Tally',       type: 'office',     gridX: 44, gridY: 33, tint: [38, 39, 50],     sector: 'governance', sprite: 'governance_generic' },
+  { protocol: 'Snapshot',    type: 'office',     gridX: 50, gridY: 32, tint: [255, 176, 46],   sector: 'governance', sprite: 'snapshot' },
+  { protocol: 'Galxe',       type: 'commercial', gridX: 61, gridY: 33, tint: [255, 255, 255],  sector: 'governance', sprite: 'governance_generic' },
+  { protocol: 'Sperax',      type: 'commercial', gridX: 39, gridY: 38, tint: [2, 112, 255],    sector: 'governance', sprite: 'governance_generic' },
+  { protocol: 'Layer3',      type: 'commercial', gridX: 67, gridY: 38, tint: [155, 89, 182],   sector: 'governance', sprite: 'governance_generic' },
 
-  // === Staking Heights (0-24, 30-39) ===
-  { protocol: 'Lido',        type: 'skyscraper', gridX: 3,  gridY: 32, tint: [0, 163, 255],    sector: 'staking', sprite: 'lido' },
-  { protocol: 'Rocket Pool', type: 'office',     gridX: 7,  gridY: 31, tint: [255, 122, 45],   sector: 'staking', sprite: 'rocketpool' },
-  { protocol: 'Ether.fi',    type: 'office',     gridX: 10, gridY: 33, tint: [120, 90, 255],   sector: 'staking', sprite: 'staking_generic' },
-  { protocol: 'Renzo',       type: 'commercial', gridX: 15, gridY: 34, tint: [77, 255, 136],   sector: 'staking', sprite: 'staking_generic' },
-  { protocol: 'Kelp',        type: 'commercial', gridX: 19, gridY: 32, tint: [0, 200, 130],    sector: 'staking', sprite: 'staking_generic' },
-  { protocol: 'EigenLayer',  type: 'landmark',   gridX: 22, gridY: 35, tint: [22, 30, 72],     sector: 'staking', sprite: 'eigenlayer' },
-  { protocol: 'KernelDAO',   type: 'commercial', gridX: 5,  gridY: 36, tint: [244, 196, 48],   sector: 'staking', sprite: 'staking_generic' },
+  // === Staking Heights (0-35, 45-59) ===
+  { protocol: 'Lido',        type: 'skyscraper', gridX: 3,  gridY: 49, tint: [0, 163, 255],    sector: 'staking', sprite: 'lido' },
+  { protocol: 'Rocket Pool', type: 'office',     gridX: 8,  gridY: 45, tint: [255, 122, 45],   sector: 'staking', sprite: 'rocketpool' },
+  { protocol: 'Ether.fi',    type: 'office',     gridX: 15, gridY: 50, tint: [120, 90, 255],   sector: 'staking', sprite: 'staking_generic' },
+  { protocol: 'Renzo',       type: 'commercial', gridX: 21, gridY: 50, tint: [77, 255, 136],   sector: 'staking', sprite: 'staking_generic' },
+  { protocol: 'Kelp',        type: 'commercial', gridX: 27, gridY: 49, tint: [0, 200, 130],    sector: 'staking', sprite: 'staking_generic' },
+  { protocol: 'EigenLayer',  type: 'landmark',   gridX: 31, gridY: 51, tint: [22, 30, 72],     sector: 'staking', sprite: 'eigenlayer' },
+  { protocol: 'KernelDAO',   type: 'commercial', gridX: 7,  gridY: 55, tint: [244, 196, 48],   sector: 'staking', sprite: 'staking_generic' },
 
-  // === Aggregator Strip (25-49, 30-39) ===
-  { protocol: '1inch',       type: 'office',     gridX: 28, gridY: 32, tint: [255, 0, 0],      sector: 'aggregator', sprite: '1inch' },
-  { protocol: 'Paraswap',    type: 'commercial', gridX: 32, gridY: 31, tint: [0, 115, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'Odos',        type: 'commercial', gridX: 35, gridY: 33, tint: [138, 43, 226],   sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'KyberSwap',   type: 'office',     gridX: 40, gridY: 34, tint: [49, 203, 158],   sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'OpenOcean',   type: 'commercial', gridX: 44, gridY: 32, tint: [0, 119, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'WOOFi',       type: 'commercial', gridX: 30, gridY: 36, tint: [0, 105, 80],     sector: 'aggregator', sprite: 'aggregator_generic' },
-  { protocol: 'Bebop',       type: 'commercial', gridX: 47, gridY: 35, tint: [255, 100, 150],  sector: 'aggregator', sprite: 'aggregator_generic' },
+  // === Aggregator Strip (36-74, 45-59) ===
+  { protocol: '1inch',       type: 'office',     gridX: 39, gridY: 49, tint: [255, 0, 0],      sector: 'aggregator', sprite: '1inch' },
+  { protocol: 'Paraswap',    type: 'commercial', gridX: 45, gridY: 45, tint: [0, 115, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'Odos',        type: 'commercial', gridX: 51, gridY: 49, tint: [138, 43, 226],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'KyberSwap',   type: 'office',     gridX: 61, gridY: 50, tint: [49, 203, 158],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'OpenOcean',   type: 'commercial', gridX: 67, gridY: 49, tint: [0, 119, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'WOOFi',       type: 'commercial', gridX: 43, gridY: 55, tint: [0, 105, 80],     sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'Bebop',       type: 'commercial', gridX: 69, gridY: 51, tint: [255, 100, 150],  sector: 'aggregator', sprite: 'aggregator_generic' },
   // Note: Remaining null sprites will use procedural fallback rendering
 ];
 
@@ -413,8 +426,8 @@ export function worldToScreen(gx, gy) {
 // Neighborhood helpers
 // ---------------------------------------------------------------------------
 export function getNeighborhoodForCell(gx, gy) {
-  if (gx < 0 || gx >= 50 || gy < 0 || gy >= 40) return null;
-  return _neighborhoodGrid[gy * 50 + gx] || null;
+  if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS) return null;
+  return _neighborhoodGrid[gy * GRID_COLS + gx] || null;
 }
 
 export function getNeighborhoodStats() {
@@ -678,8 +691,8 @@ function lerp(a, b, t) {
 // ---------------------------------------------------------------------------
 
 // Road arrays for indexed access (vehicles pick a specific road)
-const ROAD_ROW_ARR = [9, 10, 19, 20, 29, 30];
-const ROAD_COL_ARR = [11, 12, 23, 24, 36, 37];
+const ROAD_ROW_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59];
+const ROAD_COL_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71];
 
 /** Spawn vehicles ONLY on road corridors (ROAD_ROWS / ROAD_COLS). */
 function updateVehicles(tps) {

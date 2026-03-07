@@ -1,21 +1,20 @@
-import { useRef, useEffect, useCallback } from 'react';
-import { NEIGHBORHOODS, worldToScreen, TILE_W, TILE_H } from '../city/CityEngine.js';
+import { useRef, useEffect, useCallback, memo } from 'react';
+import { NEIGHBORHOODS, worldToScreen, TILE_W, TILE_H, GRID_COLS, GRID_ROWS } from '../city/CityEngine.js';
 
-const GRID_COLS = 50;
-const GRID_ROWS = 40;
-
-export default function CityNav({ canvasRef }) {
+export default memo(function CityNav({ canvasRef }) {
   const minimapRef = useRef(null);
   const animFrameRef = useRef(null);
 
   // Fly to neighborhood center
+  // Camera offset must be relative to grid center, not absolute world position
   const flyToNeighborhood = useCallback((hood) => {
     if (!canvasRef.current) return;
     const b = hood.bounds;
     const cx = (b.x1 + b.x2) / 2;
     const cy = (b.y1 + b.y2) / 2;
-    const world = worldToScreen(cx, cy);
-    canvasRef.current.flyTo(-world.x, -world.y, 1.0, 600);
+    const hoodCenter = worldToScreen(cx, cy);
+    const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
+    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
   }, [canvasRef]);
 
   const fitAll = useCallback(() => {
@@ -103,23 +102,25 @@ export default function CityNav({ canvasRef }) {
 
       // Viewport rectangle
       if (canvasRef.current) {
-        const cam = canvasRef.current.getCam();
-        const scale = canvasRef.current.getScale();
-        const cs = canvasRef.current.getCanvasSize();
-        if (cs.w > 0) {
-          const viewW = cs.w / (TILE_W * scale);
-          const viewH = cs.h / (TILE_H * scale);
-          const viewCenterX = GRID_COLS / 2 - cam.x / (TILE_W * scale);
-          const viewCenterY = GRID_ROWS / 2 - cam.y / (TILE_H * scale);
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(
-            (viewCenterX - viewW / 2) * scaleX,
-            (viewCenterY - viewH / 2) * scaleY,
-            viewW * scaleX,
-            viewH * scaleY
-          );
-        }
+        try {
+          const cam = canvasRef.current.getCam();
+          const scale = canvasRef.current.getScale();
+          const cs = canvasRef.current.getCanvasSize();
+          if (cs.w > 0) {
+            const viewW = cs.w / (TILE_W * scale);
+            const viewH = cs.h / (TILE_H * scale);
+            const viewCenterX = GRID_COLS / 2 - cam.x / (TILE_W * scale);
+            const viewCenterY = GRID_ROWS / 2 - cam.y / (TILE_H * scale);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(
+              (viewCenterX - viewW / 2) * scaleX,
+              (viewCenterY - viewH / 2) * scaleY,
+              viewW * scaleX,
+              viewH * scaleY
+            );
+          }
+        } catch { /* p5 canvas not ready yet */ }
       }
       animFrameRef.current = requestAnimationFrame(draw);
     };
@@ -135,8 +136,9 @@ export default function CityNav({ canvasRef }) {
     const my = (e.clientY - rect.top) / rect.height;
     const gridX = mx * GRID_COLS;
     const gridY = my * GRID_ROWS;
-    const world = worldToScreen(gridX, gridY);
-    canvasRef.current.flyTo(-world.x, -world.y, canvasRef.current.getScale(), 400);
+    const clickPos = worldToScreen(gridX, gridY);
+    const gridCenter = worldToScreen(25, 20);
+    canvasRef.current.flyTo(-(clickPos.x - gridCenter.x), -(clickPos.y - gridCenter.y), canvasRef.current.getScale(), 400);
   };
 
   return (
@@ -195,4 +197,4 @@ export default function CityNav({ canvasRef }) {
       </div>
     </>
   );
-}
+});

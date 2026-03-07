@@ -5,6 +5,7 @@ import {
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
+  ROAD_ROWS, ROAD_COLS,
 } from '../city/CityEngine';
 
 // ── Character sprite types (Pixel Lab) ──
@@ -130,9 +131,7 @@ const NEIGHBORHOOD_TINT = {
   aggregator:  [255, 120, 60],
 };
 
-// Road border rows/cols (neighborhood boundaries) — static, no need to recreate per frame
-const ROAD_ROWS = new Set([9, 10, 19, 20, 29, 30]);
-const ROAD_COLS = new Set([11, 12, 23, 24, 36, 37]);
+// Road border rows/cols — imported from CityEngine (single source of truth)
 
 // Pre-parsed neighborhood colors (avoids hex parsing per frame)
 const NEIGHBORHOOD_RGB = {};
