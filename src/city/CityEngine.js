@@ -1438,7 +1438,15 @@ function initCity() {
     }
   }
 
-  // Phase 3: Fill LIMITED filler buildings (~250) with spacing
+  // Phase 3: Fill city blocks with zoning-driven buildings
+  // Urban planning rules:
+  // 1. Building type determined by district zoning + plot position
+  // 2. Building size constrained by skyline gradient (tall center, low edges)
+  // 3. Minimum 2-cell spacing between all buildings
+  // 4. Sprite selected by neighborhood + tier (intentional, not random)
+  // 5. No skyscraper adjacent to residential (transition zone)
+
+  // Build list of valid cells (not road, not sidewalk, not reserved, not occupied)
   const validFillerCells = [];
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
@@ -1449,53 +1457,119 @@ function initCity() {
     }
   }
 
-  shuffleArray(validFillerCells);
-  const MAX_FILLERS = 600;
+  // Sort by distance from city center (place central buildings first for gradient)
+  validFillerCells.sort((a, b) => {
+    const dA = Math.sqrt((a.gx - CITY_CENTER_X) ** 2 + (a.gy - CITY_CENTER_Y) ** 2);
+    const dB = Math.sqrt((b.gx - CITY_CENTER_X) ** 2 + (b.gy - CITY_CENTER_Y) ** 2);
+    return dA - dB;
+  });
+
+  const MAX_FILLERS = 800;  // More buildings to fill the grid properly
   let fillerCount = 0;
   const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
+  const usedSpritesNearby = new Map();  // Track sprites to prevent adjacent duplicates
 
   for (const cell of validFillerCells) {
     if (fillerCount >= MAX_FILLERS) break;
     const { gx, gy } = cell;
 
-    const neighborhood = getNeighborhoodForCell(gx, gy);
+    // Enforce 2-cell minimum spacing from any existing building
+    let tooClose = false;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+          if (grid[ny * GRID_COLS + nx]) { tooClose = true; break; }
+        }
+      }
+      if (tooClose) break;
+    }
+    if (tooClose) continue;
 
-    // Density gradient: cells closer to neighborhood center have higher building chance
-    if (neighborhood) {
-      const nb = neighborhood.bounds;
-      const ncx = (nb.x1 + nb.x2) / 2;
-      const ncy = (nb.y1 + nb.y2) / 2;
-      const distFromCenter = Math.sqrt((gx - ncx) ** 2 + (gy - ncy) ** 2);
-      const maxDist = Math.sqrt(((nb.x2 - nb.x1) / 2) ** 2 + ((nb.y2 - nb.y1) / 2) ** 2);
-      const centralness = 1 - (distFromCenter / maxDist);
-      // Edge cells have chance of being skipped (left as open space)
-      if (centralness < 0.4 && Math.random() > (0.5 + centralness)) {
-        continue;
+    const neighborhood = getNeighborhoodForCell(gx, gy);
+    if (!neighborhood) continue;
+
+    const zoning = DISTRICT_ZONING[neighborhood.id];
+    if (!zoning) continue;
+
+    // Determine building type from plot position + zoning
+    const plotPos = getPlotPosition(gx, gy);
+    let preferredType;
+    if (plotPos === 'corner') preferredType = zoning.cornerPreference;
+    else if (plotPos === 'edge') preferredType = zoning.edgePreference;
+    else preferredType = zoning.interiorPreference;
+
+    // Determine size tier from zoning weights
+    const roll = Math.random();
+    let cumulative = 0;
+    let sizeTier = 'tiny';
+    for (const [tier, weight] of Object.entries(zoning.sizeWeights)) {
+      cumulative += weight;
+      if (roll < cumulative) { sizeTier = tier; break; }
+    }
+
+    // Apply skyline gradient constraint
+    sizeTier = clampTierToSkyline(sizeTier, gx, gy);
+
+    // Map size tier to building type
+    let type = preferredType;
+    if (sizeTier === 'skyscraper') type = 'skyscraper';
+    else if (sizeTier === 'large') type = 'office';
+    else if (sizeTier === 'tiny') type = 'residential';
+
+    // Enforce zoning: if type not allowed, pick closest allowed type
+    if (!zoning.allowedTypes.includes(type)) {
+      type = zoning.allowedTypes[0];
+    }
+
+    // Transition zone: no skyscraper adjacent to residential
+    if ((type === 'skyscraper' || sizeTier === 'skyscraper') && hasAdjacentResidential(gx, gy)) {
+      sizeTier = 'large';
+      type = 'office';
+    }
+
+    // Skyscrapers take 2x2 footprint — check all 4 cells
+    if (sizeTier === 'skyscraper') {
+      let canPlace2x2 = true;
+      for (let dx2 = 0; dx2 <= 1; dx2++) {
+        for (let dy2 = 0; dy2 <= 1; dy2++) {
+          const cx = gx + dx2, cy = gy + dy2;
+          if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlace2x2 = false; break; }
+          if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlace2x2 = false; break; }
+          if (grid[cy * GRID_COLS + cx]) { canPlace2x2 = false; break; }
+          if (reservedCells.has(cy * GRID_COLS + cx)) { canPlace2x2 = false; break; }
+        }
+        if (!canPlace2x2) break;
+      }
+      if (!canPlace2x2) {
+        sizeTier = 'large';
+        type = 'office';
       }
     }
 
-    const nColor = neighborhood ? neighborhood.color : '#888888';
-    const baseTint = hexToRgb(nColor);
-    const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
-
-    // Size distribution: 40% tiny, 30% medium, 20% large, 10% skyscraper
-    const roll = Math.random();
-    let sizeTier, type;
-    if (roll < 0.10) {
-      sizeTier = 'skyscraper'; type = 'skyscraper';
-    } else if (roll < 0.30) {
-      sizeTier = 'large'; type = 'office';
-    } else if (roll < 0.60) {
-      sizeTier = 'medium'; type = 'commercial';
-    } else {
-      sizeTier = 'tiny'; type = 'residential';
-    }
-    // No gap constraint — pack tightly like a real dense city
-    // Roads provide all the breathing room we need
-
+    // Select sprite: neighborhood-specific + tier-specific (intentional, not random)
     const variantCount = tierVariantCounts[sizeTier] || 8;
-    const variantIdx = Math.floor(Math.random() * variantCount);
-    const spriteKey = neighborhood ? `${neighborhood.id}_${sizeTier}_${variantIdx}` : null;
+    // Avoid using same sprite as any building within 3-cell radius
+    const nearbyKey = `${Math.floor(gx / 3)}-${Math.floor(gy / 3)}`;
+    const usedInArea = usedSpritesNearby.get(nearbyKey) || new Set();
+    let variantIdx = 0;
+    for (let attempt = 0; attempt < variantCount; attempt++) {
+      const candidate = Math.floor(Math.random() * variantCount);
+      const candidateKey = `${neighborhood.id}_${sizeTier}_${candidate}`;
+      if (!usedInArea.has(candidateKey)) {
+        variantIdx = candidate;
+        break;
+      }
+      variantIdx = candidate; // fallback to last tried
+    }
+    const spriteKey = `${neighborhood.id}_${sizeTier}_${variantIdx}`;
+    usedInArea.add(spriteKey);
+    usedSpritesNearby.set(nearbyKey, usedInArea);
+
+    const nColor = neighborhood.color;
+    const baseTint = hexToRgb(nColor);
+    const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 30 - 15))));
 
     const building = {
       id: `filler-${gx}-${gy}`,
@@ -1512,15 +1586,25 @@ function initCity() {
       protocol: null,
       permanent: false,
       activity: Math.random() * 0.15,
-      sector: neighborhood ? neighborhood.id : null,
+      sector: neighborhood.id,
       sprite: spriteKey,
       isSponsor: false,
       importanceScore: 0,
       sizeTier,
-      buildingStyle: Math.floor(Math.random() * 4),
     };
 
     grid[gy * GRID_COLS + gx] = building;
+
+    // Mark 2x2 footprint for skyscrapers
+    if (sizeTier === 'skyscraper') {
+      for (let dx2 = 0; dx2 <= 1; dx2++) {
+        for (let dy2 = 0; dy2 <= 1; dy2++) {
+          if (dx2 === 0 && dy2 === 0) continue;
+          grid[(gy + dy2) * GRID_COLS + (gx + dx2)] = building;
+        }
+      }
+    }
+
     buildings.push(building);
     fillerCount++;
   }
@@ -1595,15 +1679,24 @@ function initCity() {
     }
   }
 
-  // ── AUDIT: Summary ──
-  const protocolCount = buildings.filter(b => b.protocol).length;
-  const roadCount = ROAD_ROWS.size * GRID_COLS + ROAD_COLS.size * GRID_ROWS - ROAD_ROWS.size * ROAD_COLS.size;
-  const buildableCount = GRID_COLS * GRID_ROWS - roadCount;
-  console.log(`[CITY] Grid: ${GRID_COLS}×${GRID_ROWS} = ${GRID_COLS * GRID_ROWS} cells`);
-  console.log(`[CITY] Roads: ${roadCount} | Buildable: ${buildableCount}`);
-  console.log(`[CITY] Protocol buildings: ${protocolCount} | Fillers: ${fillerCount}`);
-  console.log(`[CITY] Building density: ${((protocolCount + fillerCount) / buildableCount * 100).toFixed(1)}%`);
-  console.log(`[AUDIT] Road conflicts resolved: ${roadConflicts} | Overlaps resolved: ${overlaps}`);
+  // Audit
+  const roadCount2 = [...Array(GRID_COLS * GRID_ROWS).keys()].filter(i => {
+    const gx2 = i % GRID_COLS, gy2 = Math.floor(i / GRID_COLS);
+    return isRoadCell(gx2, gy2);
+  }).length;
+  const sidewalkCount = [...Array(GRID_COLS * GRID_ROWS).keys()].filter(i => {
+    const gx2 = i % GRID_COLS, gy2 = Math.floor(i / GRID_COLS);
+    return isSidewalkCell(gx2, gy2);
+  }).length;
+  const protoCount = buildings.filter(b => b.protocol).length;
+  const tierCounts = {};
+  for (const b of buildings) tierCounts[b.sizeTier] = (tierCounts[b.sizeTier] || 0) + 1;
+
+  console.log(`[City] Grid ${GRID_COLS}×${GRID_ROWS} = ${GRID_COLS * GRID_ROWS} cells`);
+  console.log(`[City] Roads: ${roadCount2} (${(roadCount2 / (GRID_COLS * GRID_ROWS) * 100).toFixed(1)}%) | Sidewalks: ${sidewalkCount}`);
+  console.log(`[City] Protocol buildings: ${protoCount} | Fillers: ${fillerCount} | Total: ${buildings.length}`);
+  console.log(`[City] Tiers:`, tierCounts);
+  console.log(`[City] Density: ${(buildings.length / (GRID_COLS * GRID_ROWS) * 100).toFixed(1)}%`);
 
   cityStats.totalBuildings = buildings.length;
   cityStats.totalProtocols = PROTOCOL_BUILDINGS.length;
