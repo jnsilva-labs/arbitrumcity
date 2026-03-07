@@ -1749,7 +1749,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             // Place furniture on sidewalks AND any unoccupied non-road cell
             // With fillers slashed from 3000→300, freed space becomes urban life
             const isOccupied = occupiedCells.has(`${gx},${gy}`);
-            const isRoad = ROAD_ROWS.includes(gy) || ROAD_COLS.includes(gx);
+            const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
             if (isOccupied || isRoad) continue;
             if (landmarkCells.has(`${gx},${gy}`)) continue;
 
