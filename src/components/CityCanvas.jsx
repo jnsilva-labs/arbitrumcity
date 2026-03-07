@@ -580,83 +580,215 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
   }
 
   else if (protocol === 'Robinhood Chain') {
-    // Stock exchange — ticker board + bustling crowd
+    // Times Square LED Billboard — 3-row wraparound ticker display
     const scale = tierScale;
 
-    // ── Bustling crowd (proportional to tier) ──
-    const crowdCount = Math.floor(16 * scale);
-    for (let i = 0; i < crowdCount; i++) {
-      const angle = (i / crowdCount) * Math.PI * 2 + fc * 0.004;
-      const dist = (12 + Math.sin(fc * 0.025 + i * 0.7) * 6) * scale;
-      const px = cx + Math.cos(angle) * dist;
-      const py = cy + Math.sin(angle) * dist * 0.5 - 2;
-      const alpha = 150 + Math.sin(fc * 0.08 + i) * 50;
-      p.fill(0, 200, 80, alpha);
-      p.noStroke();
-      p.rect(px - 1, py - 2, 2, 3);
-      p.fill(255, 220, 180, alpha);
-      p.rect(px - 0.5, py - 3, 1, 1);
-    }
+    // ── LED Display dimensions ──
+    const ledW = 56 * scale;
+    const ledH = 36 * scale;
+    const ledTop = cy - h * 0.85;
+    const ledLeft = cx - ledW / 2;
+    const rowH = ledH / 3;
+    const bezelPad = 1.5 * scale;
+    const sepH = 0.5 * scale;
 
-    // ── Stock ticker board on building face ──
-    const boardY = cy - h * 0.55;
-    const boardW = 40 * scale;
-    const boardH = 14 * scale;
-
-    // Board background
-    p.fill(0, 5, 10, 220);
-    p.stroke(0, 200, 80, 60);
-    p.strokeWeight(1);
-    p.rect(cx - boardW / 2, boardY - boardH / 2, boardW, boardH, 1);
+    // ── Dark bezel frame ──
+    p.fill(10, 10, 20, 240);
     p.noStroke();
+    p.rect(ledLeft - bezelPad, ledTop - bezelPad, ledW + bezelPad * 2, ledH + bezelPad * 2, 2 * scale);
 
-    // Scrolling stock ticker items
-    const tickers = ['ARB', 'ETH', 'GMX', 'BTC', 'USDC', 'LINK'];
-    const tickerSpeed = fc * 0.4;
-    const itemW = 20 * scale;
-    for (let i = 0; i < tickers.length; i++) {
-      const rawX = (tickerSpeed + i * itemW) % (tickers.length * itemW);
-      const tx = cx - boardW / 2 + rawX;
-      if (tx > cx - boardW / 2 - 5 && tx < cx + boardW / 2 + 5) {
-        const isUp = Math.sin(fc * 0.01 + i * 2.1) > 0;
-        const clr = isUp ? [0, 200, 80] : [255, 50, 50];
+    // Inner screen background (very dark)
+    p.fill(2, 4, 8, 250);
+    p.rect(ledLeft, ledTop, ledW, ledH);
 
-        // Ticker symbol
-        p.fill(clr[0], clr[1], clr[2], 200);
-        p.textFont('monospace');
-        p.textSize(Math.max(3, 3 * scale));
-        p.textAlign(p.LEFT, p.TOP);
-        p.text(tickers[i], tx, boardY - boardH / 2 + 1);
+    // ── Row separators ──
+    p.fill(20, 30, 20, 180);
+    p.rect(ledLeft, ledTop + rowH - sepH / 2, ledW, sepH);
+    p.rect(ledLeft, ledTop + rowH * 2 - sepH / 2, ledW, sepH);
 
-        // Arrow
-        const arrowY2 = boardY - boardH / 2 + 5 * scale;
-        p.fill(clr[0], clr[1], clr[2], 180);
-        if (isUp) {
-          p.triangle(tx + 2, arrowY2, tx, arrowY2 + 3, tx + 4, arrowY2 + 3);
-        } else {
-          p.triangle(tx, arrowY2, tx + 4, arrowY2, tx + 2, arrowY2 + 3);
+    // ══════════════════════════════════════════════════════════════
+    // ROW 1: Scrolling Ticker Tape
+    // ══════════════════════════════════════════════════════════════
+    const tickerSymbols = [
+      { sym: 'AETH',   price: '1847.32', pct: '+2.41' },
+      { sym: 'ARB',    price: '1.23',    pct: '+5.17' },
+      { sym: 'GMX',    price: '42.89',   pct: '-1.33' },
+      { sym: 'MAGIC',  price: '0.87',    pct: '+0.92' },
+      { sym: 'RDNT',   price: '0.14',    pct: '-3.08' },
+      { sym: 'GNS',    price: '3.56',    pct: '+1.74' },
+      { sym: 'PENDLE', price: '5.21',    pct: '+8.05' },
+      { sym: 'GRAIL',  price: '2891.00', pct: '-0.67' },
+    ];
+
+    // Animate prices slightly so they feel alive
+    const tickerData = tickerSymbols.map((t, i) => {
+      const basePct = parseFloat(t.pct);
+      const jitter = Math.sin(fc * 0.007 + i * 3.7) * 0.4;
+      const livePct = basePct + jitter;
+      const isUp = livePct >= 0;
+      const pctStr = (isUp ? '+' : '') + livePct.toFixed(2) + '%';
+      // Slightly jitter price too
+      const basePrice = parseFloat(t.price);
+      const priceJitter = basePrice * (Math.sin(fc * 0.005 + i * 2.1) * 0.002);
+      const livePrice = (basePrice + priceJitter).toFixed(basePrice >= 100 ? 0 : 2);
+      return { sym: t.sym, price: livePrice, pct: pctStr, isUp };
+    });
+
+    // Clipping region for row 1
+    const r1Top = ledTop;
+    const r1Bot = ledTop + rowH - sepH;
+
+    p.textFont('monospace');
+    const tickFontSize = Math.max(2.5, 3.2 * scale);
+    p.textSize(tickFontSize);
+    p.textAlign(p.LEFT, p.CENTER);
+
+    // Each ticker item width
+    const tickItemW = 28 * scale;
+    const totalTickW = tickerData.length * tickItemW;
+    const scrollSpeed = 0.35;
+    const scrollOffset = (fc * scrollSpeed) % totalTickW;
+
+    // Draw tickers twice for seamless wrap
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < tickerData.length; i++) {
+        const td = tickerData[i];
+        let tx = ledLeft + (i * tickItemW) - scrollOffset + pass * totalTickW;
+
+        // Only draw if visible within LED panel
+        if (tx + tickItemW < ledLeft || tx > ledLeft + ledW) continue;
+
+        const tickCenterY = r1Top + rowH / 2;
+
+        // Symbol in white/bright
+        p.fill(220, 230, 255, 230);
+        const symEndX = tx + p.textWidth(td.sym + ' ');
+        if (tx >= ledLeft - tickItemW && symEndX <= ledLeft + ledW + tickItemW) {
+          p.text(td.sym, Math.max(ledLeft, tx), tickCenterY - tickFontSize * 0.5);
+        }
+
+        // Price + percent below/beside
+        const priceX = tx + p.textWidth(td.sym) + 2 * scale;
+        const clr = td.isUp ? [0, 230, 80] : [255, 55, 55];
+        p.fill(clr[0], clr[1], clr[2], 210);
+        if (priceX >= ledLeft - 10 && priceX <= ledLeft + ledW + 10) {
+          p.text('$' + td.price, Math.max(ledLeft, priceX), tickCenterY - tickFontSize * 0.5);
+          const pctX = priceX + p.textWidth('$' + td.price) + 1.5 * scale;
+          p.fill(clr[0], clr[1], clr[2], 180);
+          p.text(td.pct, Math.max(ledLeft, pctX), tickCenterY - tickFontSize * 0.5);
         }
       }
     }
-    p.textAlign(p.CENTER, p.CENTER); // Reset
 
-    // ── Green upward arrow pulses (multiple) ──
-    for (let a = 0; a < 3; a++) {
-      const phase = (fc * 0.03 + a * 2.1) % (Math.PI * 2);
-      if (Math.sin(phase) > 0.3) {
-        const arrowY = cy - h - 8 - ((fc + a * 20) % 40) * 0.3;
-        const arrowAlpha = 180 - ((fc + a * 20) % 40) * 4;
-        const arrowX = cx + (a - 1) * 8 * scale;
-        p.fill(0, 200, 80, Math.max(0, arrowAlpha));
-        p.noStroke();
-        p.triangle(arrowX, arrowY, arrowX - 3, arrowY + 5, arrowX + 3, arrowY + 5);
-      }
+    // Mask overflow: redraw bezel edges over ticker overflow
+    p.fill(10, 10, 20, 240);
+    p.noStroke();
+    p.rect(ledLeft - bezelPad - 1, ledTop - bezelPad, bezelPad + 1, ledH + bezelPad * 2);
+    p.rect(ledLeft + ledW, ledTop - bezelPad, bezelPad + 1, ledH + bezelPad * 2);
+
+    // ══════════════════════════════════════════════════════════════
+    // ROW 2: Rotating Sparkline Chart
+    // ══════════════════════════════════════════════════════════════
+    const r2Top = ledTop + rowH;
+    const chartAssets = ['ARB/USD', 'ETH/USD', 'GMX/USD'];
+    const chartIdx = Math.floor(fc / 180) % chartAssets.length; // rotate every ~3s at 60fps
+    const chartLabel = chartAssets[chartIdx];
+
+    // Draw sparkline (sine-based with harmonics for realism)
+    const chartLeft = ledLeft + 2 * scale;
+    const chartRight = ledLeft + ledW - 2 * scale;
+    const chartMidY = r2Top + rowH / 2;
+    const chartAmp = rowH * 0.3;
+    const chartPoints = 40;
+
+    p.noFill();
+    p.stroke(0, 220, 90, 200);
+    p.strokeWeight(Math.max(0.8, 1.0 * scale));
+    p.beginShape();
+    for (let i = 0; i <= chartPoints; i++) {
+      const t = i / chartPoints;
+      const px = chartLeft + t * (chartRight - chartLeft);
+      // Multi-frequency sine for natural-looking price chart
+      const phase = fc * 0.015 + chartIdx * 5;
+      const v = Math.sin(t * 4 + phase) * 0.5
+              + Math.sin(t * 7 + phase * 1.3) * 0.25
+              + Math.sin(t * 13 + phase * 0.7) * 0.15
+              + Math.sin(t * 2 + phase * 0.5) * 0.1;
+      const py = chartMidY - v * chartAmp;
+      p.vertex(px, py);
+    }
+    p.endShape();
+    p.noStroke();
+
+    // Faint fill under the line
+    p.fill(0, 200, 80, 20);
+    p.beginShape();
+    p.vertex(chartLeft, r2Top + rowH - 1);
+    for (let i = 0; i <= chartPoints; i++) {
+      const t = i / chartPoints;
+      const px = chartLeft + t * (chartRight - chartLeft);
+      const phase = fc * 0.015 + chartIdx * 5;
+      const v = Math.sin(t * 4 + phase) * 0.5
+              + Math.sin(t * 7 + phase * 1.3) * 0.25
+              + Math.sin(t * 13 + phase * 0.7) * 0.15
+              + Math.sin(t * 2 + phase * 0.5) * 0.1;
+      const py = chartMidY - v * chartAmp;
+      p.vertex(px, py);
+    }
+    p.vertex(chartRight, r2Top + rowH - 1);
+    p.endShape(p.CLOSE);
+
+    // Asset label in top-left corner of row 2
+    p.fill(180, 200, 180, 180);
+    p.textSize(Math.max(2, 2.5 * scale));
+    p.textAlign(p.LEFT, p.TOP);
+    p.text(chartLabel, ledLeft + 2 * scale, r2Top + 1 * scale);
+
+    // ══════════════════════════════════════════════════════════════
+    // ROW 3: Volume Bar Equalizer
+    // ══════════════════════════════════════════════════════════════
+    const r3Top = ledTop + rowH * 2;
+    const barCount = 14;
+    const barGap = 0.8 * scale;
+    const totalBarW = ledW - 4 * scale;
+    const barW = (totalBarW - (barCount - 1) * barGap) / barCount;
+    const maxBarH = rowH - 3 * scale;
+    const barBaseY = r3Top + rowH - 1.5 * scale;
+
+    for (let i = 0; i < barCount; i++) {
+      // Each bar bounces independently
+      const freq = 0.06 + i * 0.013;
+      const phase = i * 1.7;
+      const bounce = (Math.sin(fc * freq + phase) * 0.5 + 0.5);
+      const secondary = (Math.sin(fc * 0.04 + i * 2.9) * 0.5 + 0.5) * 0.3;
+      const barVal = Math.min(1.0, bounce + secondary);
+      const barH = maxBarH * (0.15 + barVal * 0.85);
+      const bx = ledLeft + 2 * scale + i * (barW + barGap);
+
+      // Color: green at low, yellow at high
+      const r = Math.floor(barVal * 220);
+      const g = Math.floor(200 + (1 - barVal) * 55);
+      const b = Math.floor(20 + (1 - barVal) * 40);
+      p.fill(r, g, b, 210);
+      p.noStroke();
+      p.rect(bx, barBaseY - barH, barW, barH);
+
+      // Tiny bright cap on top of each bar
+      p.fill(Math.min(255, r + 60), Math.min(255, g + 30), b, 255);
+      p.rect(bx, barBaseY - barH, barW, Math.max(0.5, 0.8 * scale));
     }
 
-    // ── Ambient green glow ──
-    p.fill(0, 200, 80, 15 + Math.sin(fc * 0.03) * 10);
+    // ══════════════════════════════════════════════════════════════
+    // Ambient green glow on ground (stronger at night)
+    // ══════════════════════════════════════════════════════════════
+    const nightMul = 0.3 + dn.night * 0.7;
+    const glowAlpha = (20 + Math.sin(fc * 0.025) * 8) * nightMul;
+    p.fill(0, 200, 80, glowAlpha);
     p.noStroke();
-    p.ellipse(cx, cy - h * 0.3, 50 * scale, 30 * scale);
+    p.ellipse(cx, cy + 4 * scale, 60 * scale, 18 * scale);
+
+    // Reset text alignment
+    p.textAlign(p.CENTER, p.CENTER);
   }
 
   else if (protocol === 'Fhenix') {
