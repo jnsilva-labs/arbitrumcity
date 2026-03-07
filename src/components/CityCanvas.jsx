@@ -2442,8 +2442,10 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const bldgMargin = 1200;
         const tierDims = {};
         for (const tierName of ['tiny', 'medium', 'large', 'skyscraper', 'mega']) {
-          const ts = SIZE_TIERS[tierName].spriteScale;
-          tierDims[tierName] = { ts, tw: TILE_W * ts, th: TILE_H * ts };
+          const td = SIZE_TIERS[tierName];
+          const ts = td.spriteScale;
+          // tw/th estimate building footprint in world space for overlay positioning
+          tierDims[tierName] = { ts, tw: td.targetHeight * 1.5, th: td.targetHeight };
         }
 
         if (currentBuildings && currentBuildings.length > 0) {
