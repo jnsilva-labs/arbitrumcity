@@ -13,6 +13,8 @@ import CityCanvas from './components/CityCanvas';
 // import DataPanel from './components/DataPanel';
 // import StatsPanel from './components/StatsPanel';
 import SnapshotModal from './components/SnapshotModal';
+import TickerTape from './components/TickerTape';
+import CityNav from './components/CityNav';
 
 export default function App() {
   // Data hooks
@@ -218,6 +220,9 @@ export default function App() {
         weather={weatherRef.current}
       />
 
+      {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
+      <CityNav canvasRef={canvasRef} />
+
       {/* ── Floating HUD (transparent, over the city) ── */}
       <header
         className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-4"
@@ -266,6 +271,13 @@ export default function App() {
           </span>
         </div>
       </header>
+
+      {/* ── Ticker Tape (scrolling event feed) ── */}
+      <TickerTape
+        events={events}
+        blockData={blockData}
+        protocolActivity={protocolActivity}
+      />
 
       {/* ── Bottom sponsor bar (floating, transparent) ── */}
       <div
