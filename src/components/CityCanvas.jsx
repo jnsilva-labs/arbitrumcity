@@ -1975,7 +1975,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         // ── City brightness (txCount driven) ──
         const txCount = blockDataRef.current?.transactionCount || 0;
-        const cityBrightness = Math.min(1.0, 0.2 + txCount / 400);
+        const cityBrightness = Math.min(1.0, 0.35 + txCount / 250);
 
         // ── Layer 0: Ground buffer (pre-rendered outskirts + ground tiles) ──
         if (groundBufferRef.current) {
@@ -2573,10 +2573,10 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
           // Intensity scales with gas price, modulated by txCount-driven cityBrightness
           let glowAlpha;
-          if (gasPrice < 0.02) glowAlpha = 0.08;
-          else if (gasPrice < 0.05) glowAlpha = 0.10;
-          else if (gasPrice < 0.1) glowAlpha = 0.14;
-          else glowAlpha = 0.20;
+          if (gasPrice < 0.02) glowAlpha = 0.12;
+          else if (gasPrice < 0.05) glowAlpha = 0.16;
+          else if (gasPrice < 0.1) glowAlpha = 0.24;
+          else glowAlpha = 0.35;
           glowAlpha *= cityBrightness;
 
           // Apply gas-driven glow to visible buildings
@@ -2715,7 +2715,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const ethChange = blockDataRef.current?.ethPriceChange || 0;
         if (Math.abs(ethChange) > 0.01) {
           const isUp = ethChange > 0;
-          const intensity = Math.min(Math.abs(ethChange) * 3, 0.08);
+          const intensity = Math.min(Math.abs(ethChange) * 5, 0.18);
           p.noStroke();
           if (isUp) {
             p.fill(80, 200, 80, intensity * 255);
