@@ -71,13 +71,15 @@ const BUILDING_TIERS = {
 };
 
 // ── Metropolis Size Tiers ──
-// Scale factors are dramatic — skyscrapers should TOWER over the city
+// targetHeight = canonical pixel height for every building in a tier
+// spriteScale = targetHeight / 32 (backward compat for procedural fallback)
+// No protocol is ever "tiny" — smallest protocol renders at 64px (medium)
 export const SIZE_TIERS = {
-  tiny:       { spriteScale: 0.5,  gridFootprint: [1, 1], minScore: 0 },
-  medium:     { spriteScale: 1.0,  gridFootprint: [1, 1], minScore: 0.10 },
-  large:      { spriteScale: 1.8,  gridFootprint: [1, 1], minScore: 0.30 },
-  skyscraper: { spriteScale: 2.8,  gridFootprint: [2, 2], minScore: 0.50 },
-  mega:       { spriteScale: 4.0,  gridFootprint: [2, 2], minScore: 0.85 },
+  tiny:       { targetHeight: 32,  spriteScale: 1.0,  gridFootprint: [1, 1] },
+  medium:     { targetHeight: 64,  spriteScale: 2.0,  gridFootprint: [1, 1] },
+  large:      { targetHeight: 96,  spriteScale: 3.0,  gridFootprint: [1, 1] },
+  skyscraper: { targetHeight: 160, spriteScale: 5.0,  gridFootprint: [2, 2] },
+  mega:       { targetHeight: 256, spriteScale: 8.0,  gridFootprint: [3, 3] },
 };
 
 // Sponsor protocols — guaranteed prominence
