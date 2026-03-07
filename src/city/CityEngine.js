@@ -475,7 +475,7 @@ function lookupPedType(charName) {
 /** Dynamic pedestrian cap based on txCount */
 let _lastTxCount = 0;
 function getDynamicPedMax() {
-  return Math.min(200, 15 + _lastTxCount * 0.4);
+  return Math.min(250, 40 + _lastTxCount * 0.5);
 }
 
 // TVL → district density tracking
@@ -516,10 +516,10 @@ const DESTINATIONS = [
 ];
 
 const VEHICLE_TYPES = [
-  { id: 'sedan',  bodyColor: '#44AAFF', size: 8, speed: [0.8, 1.2] },
-  { id: 'taxi',   bodyColor: '#FFCC00', size: 8, speed: [0.6, 0.9] },
-  { id: 'van',    bodyColor: '#888888', size: 10, speed: [0.5, 0.8] },
-  { id: 'sports', bodyColor: '#FF4444', size: 6, speed: [1.2, 1.8] },
+  { id: 'sedan',  bodyColor: '#44AAFF', size: 12, speed: [0.8, 1.2] },
+  { id: 'taxi',   bodyColor: '#FFCC00', size: 12, speed: [0.6, 0.9] },
+  { id: 'van',    bodyColor: '#888888', size: 14, speed: [0.5, 0.8] },
+  { id: 'sports', bodyColor: '#FF4444', size: 10, speed: [1.2, 1.8] },
 ];
 
 const cityStats = {
@@ -776,7 +776,7 @@ function updatePedestrians(txCount) {
   const dynamicMax = getDynamicPedMax();
 
   // Spawn new pedestrians based on tx volume
-  const baseSpawnCount = Math.min(Math.floor(txCount / 3), 15);
+  const baseSpawnCount = Math.min(Math.floor(txCount / 2) + 3, 20);
   for (let i = 0; i < baseSpawnCount && pedestrians.length < dynamicMax; i++) {
     if (buildings.length < 2) continue;
     const fromIdx = Math.floor(Math.random() * buildings.length);
@@ -986,8 +986,10 @@ function rgbToHex(rgb) {
 function updateVehicles(tps) {
   // Spawn new vehicles based on TPS
   // Guarantee minimum vehicle presence for visual interest
-  const baseSpawn = vehicles.length < 10 ? 2 : 0;
-  const spawnCount = Math.min(Math.floor(tps / 10) + baseSpawn, 8);
+  // Higher minimum vehicle presence — city streets should always have traffic
+  const MIN_VEHICLES = 25;
+  const baseSpawn = vehicles.length < MIN_VEHICLES ? 4 : 1;
+  const spawnCount = Math.min(Math.floor(tps / 5) + baseSpawn, 12);
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
     const isHorizontal = Math.random() > 0.5;
     let startGx, startGy, endGx, endGy;
