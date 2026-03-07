@@ -57,7 +57,44 @@ function buildSpriteMap() {
     'yearn', 'wormhole', 'livepeer', 'safe', 'synthetix', 'frax', 'orbit', 'snapshot',
     // Sponsor landmarks
     'alchemy', 'dune', 'robinhood', 'fhenix',
-    // Generic category sprites
+    // ── All-unique protocol sprites (Session 4-5) ──
+    // DeFi
+    'chronos', 'dydx', 'hyperliquid',
+    // Lending
+    'fluid', 'lodestar', 'abracadabra', 'euler', 'maple',
+    // Derivatives
+    'orderly', 'mux', 'vela', 'hmx', 'lyra',
+    // Options
+    'hegic', 'kwenta', 'rage_trade', 'aevo', 'mycelium',
+    // Yield
+    'y2k', 'umami', 'overnight', 'contango',
+    // Bridge
+    'celer', 'axelar', 'debridge', 'orbiter',
+    // Gaming
+    'pirate_nation', 'magic_eden', 'sanko', 'smol_brains', 'gam3s',
+    // Infra
+    'gelato', 'forta',
+    // RWA
+    'openeden', 'buidl', 'spiko', 'tether', 'circle_sky', 'ethena_sky', 'ondo',
+    // Governance
+    'tally', 'gitcoin', 'ens_sky', 'poap',
+    // Staking
+    'stakewise', 'kelp', 'puffer', 'renzo', 'etherfi', 'swell', 'ankr', 'mantle_lsp', 'convex_sky',
+    // Aggregator
+    'odos', 'kyberswap', 'matcha', 'paraswap', 'openocean', 'dodo', 'cow_protocol',
+    'lifi', 'zapper', 'dolomite', 'bebop', 'socket', 'buffer',
+    // Social
+    'farcaster_sky', 'lens_sky', 'galxe', 'layer3', 'collab_land',
+    'degenscore', 'mask', 'mirror', 'debank', 'guild',
+    // AI
+    'chainlink_ai', 'nansen', 'arkham', 'token_terminal', 'parsec',
+    'messari', 'flipside', 'drift', 'defillama',
+    // Perps
+    'level', 'woofi', 'cap_finance', 'rysk', 'ostium',
+    'sperax', 'kerneldao', 'centrifuge', 'plutus', 'aura',
+    // Skyscraper tier (_sky suffix sprites)
+    'across_sky',
+    // Generic category sprites (kept for filler fallback)
     'bridge_generic', 'derivatives_generic', 'options_generic', 'governance_generic',
     'lending_generic', 'yield_generic', 'staking_generic', 'gaming_generic',
     'rwa_generic', 'aggregator_generic',
