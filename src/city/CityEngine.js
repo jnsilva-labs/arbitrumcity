@@ -143,6 +143,121 @@ export const NEIGHBORHOOD_STYLES = {
 };
 
 // ---------------------------------------------------------------------------
+// District Zoning — determines building types, sizes, and morphology per district
+// Based on urban planning principles: each district has a recognizable layout
+// ---------------------------------------------------------------------------
+export const DISTRICT_ZONING = {
+  defi: {
+    // Manhattan CBD — tall, dense, glass/steel
+    allowedTypes: ['commercial', 'office', 'skyscraper'],
+    sizeWeights: { tiny: 0.05, medium: 0.20, large: 0.35, skyscraper: 0.40 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'skyscraper',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  lending: {
+    // Established financial — uniform cornice line, consistent height
+    allowedTypes: ['commercial', 'office'],
+    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.40, skyscraper: 0.20 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  derivatives: {
+    // Dense commercial strip — mid-high uniform
+    allowedTypes: ['commercial', 'office'],
+    sizeWeights: { tiny: 0.05, medium: 0.25, large: 0.45, skyscraper: 0.25 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'commercial',
+    interiorPreference: 'commercial',
+  },
+  options: {
+    // Trading floor cluster — mid-rise uniform
+    allowedTypes: ['commercial', 'office'],
+    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.35, skyscraper: 0.15 },
+    maxHeight: 'office',
+    cornerPreference: 'office',
+    edgePreference: 'commercial',
+    interiorPreference: 'commercial',
+  },
+  yield: {
+    // Garden district — low-rise, open, green gaps
+    allowedTypes: ['residential', 'commercial'],
+    sizeWeights: { tiny: 0.50, medium: 0.30, large: 0.15, skyscraper: 0.05 },
+    maxHeight: 'commercial',
+    cornerPreference: 'commercial',
+    edgePreference: 'residential',
+    interiorPreference: 'residential',
+  },
+  bridge: {
+    // Port authority — warehouses + terminals + some tall
+    allowedTypes: ['commercial', 'office', 'skyscraper'],
+    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.35, skyscraper: 0.25 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'commercial',
+    interiorPreference: 'commercial',
+  },
+  gaming: {
+    // Entertainment district — mixed, colorful, variety
+    allowedTypes: ['residential', 'commercial', 'office'],
+    sizeWeights: { tiny: 0.25, medium: 0.35, large: 0.25, skyscraper: 0.15 },
+    maxHeight: 'office',
+    cornerPreference: 'commercial',
+    edgePreference: 'commercial',
+    interiorPreference: 'residential',
+  },
+  infra: {
+    // Data center campus — large footprint, uniform
+    allowedTypes: ['office', 'commercial'],
+    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.40, skyscraper: 0.25 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  rwa: {
+    // Institutional boulevard — imposing facades
+    allowedTypes: ['office', 'commercial'],
+    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.40, skyscraper: 0.20 },
+    maxHeight: 'office',
+    cornerPreference: 'office',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  governance: {
+    // Capitol hill — central landmark, radiating
+    allowedTypes: ['office', 'commercial'],
+    sizeWeights: { tiny: 0.15, medium: 0.30, large: 0.35, skyscraper: 0.20 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  staking: {
+    // Quiet residential — low density, peaceful
+    allowedTypes: ['residential', 'commercial'],
+    sizeWeights: { tiny: 0.55, medium: 0.30, large: 0.10, skyscraper: 0.05 },
+    maxHeight: 'commercial',
+    cornerPreference: 'commercial',
+    edgePreference: 'residential',
+    interiorPreference: 'residential',
+  },
+  aggregator: {
+    // Commercial strip — same-height buildings in rows
+    allowedTypes: ['commercial'],
+    sizeWeights: { tiny: 0.20, medium: 0.40, large: 0.30, skyscraper: 0.10 },
+    maxHeight: 'office',
+    cornerPreference: 'commercial',
+    edgePreference: 'commercial',
+    interiorPreference: 'commercial',
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Neighborhoods — twelve districts that partition the 75x60 grid
 // ---------------------------------------------------------------------------
 export const NEIGHBORHOODS = [
