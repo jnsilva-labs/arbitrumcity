@@ -572,27 +572,108 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const currentVehicles = getVehicles();
         if (currentVehicles && currentVehicles.length > 0) {
           for (const veh of currentVehicles) {
-            const cr = parseInt(veh.color.slice(1, 3), 16);
-            const cg = parseInt(veh.color.slice(3, 5), 16);
-            const cb = parseInt(veh.color.slice(5, 7), 16);
+            const vt = veh.vehType || { id: 'sedan', bodyColor: '#44AAFF', size: 4 };
+            const cr = parseInt(vt.bodyColor.slice(1, 3), 16);
+            const cg = parseInt(vt.bodyColor.slice(3, 5), 16);
+            const cb = parseInt(vt.bodyColor.slice(5, 7), 16);
+            const s = veh.size;
 
-            // Headlight glow
-            p.fill(cr, cg, cb, 40);
-            p.noStroke();
-            p.ellipse(veh.x, veh.y, veh.size * 5, veh.size * 2.5);
+            // Direction vector for front/rear positioning
+            const ddx = veh.targetX - veh.x;
+            const ddy = veh.targetY - veh.y;
+            const dd = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+            const nx = ddx / dd;
+            const ny = ddy / dd;
 
-            // Vehicle body (small isometric rectangle)
-            p.fill(cr, cg, cb, 230);
-            p.beginShape();
-            p.vertex(veh.x, veh.y - 2);
-            p.vertex(veh.x + veh.size, veh.y);
-            p.vertex(veh.x, veh.y + 2);
-            p.vertex(veh.x - veh.size, veh.y);
-            p.endShape(p.CLOSE);
+            // Night intensity for headlight/brakelight glow
+            const nightGlow = dn.night;
 
-            // Windshield
-            p.fill(200, 230, 255, 150);
-            p.rect(veh.x - 1, veh.y - 2, 2, 1);
+            if (currentScale >= 0.8) {
+              // ── Street LOD: Detailed vehicles ──
+              p.noStroke();
+
+              // Shadow
+              p.fill(0, 0, 0, 35);
+              p.ellipse(veh.x, veh.y + 2, s * 4, s * 1.5);
+
+              // Body (isometric diamond, wider for vans)
+              const bw = s * 1.5;  // half-width
+              const bh = s * 0.75; // half-height
+              p.fill(cr, cg, cb, 230);
+              p.beginShape();
+              p.vertex(veh.x, veh.y - bh);         // top
+              p.vertex(veh.x + bw, veh.y);          // right
+              p.vertex(veh.x, veh.y + bh);          // bottom
+              p.vertex(veh.x - bw, veh.y);          // left
+              p.endShape(p.CLOSE);
+
+              // Roof (slightly smaller, lighter — gives 3D effect)
+              const roofOff = s * 0.4;
+              const rw = bw * 0.6;
+              const rh = bh * 0.6;
+              p.fill(cr + 30, cg + 30, cb + 30, 200);
+              p.beginShape();
+              p.vertex(veh.x, veh.y - roofOff - rh);
+              p.vertex(veh.x + rw, veh.y - roofOff);
+              p.vertex(veh.x, veh.y - roofOff + rh);
+              p.vertex(veh.x - rw, veh.y - roofOff);
+              p.endShape(p.CLOSE);
+
+              // Windshield (blue-tinted strip on roof)
+              p.fill(160, 210, 255, 160);
+              const wsW = rw * 0.5;
+              const wsH = rh * 0.4;
+              p.beginShape();
+              p.vertex(veh.x, veh.y - roofOff - wsH);
+              p.vertex(veh.x + wsW, veh.y - roofOff);
+              p.vertex(veh.x, veh.y - roofOff + wsH);
+              p.vertex(veh.x - wsW, veh.y - roofOff);
+              p.endShape(p.CLOSE);
+
+              // Headlights (2 small yellow dots at front)
+              const hlAlpha = 150 + nightGlow * 105;
+              const hlGlowSize = 3 + nightGlow * 5;
+              const frontX = veh.x + nx * bw * 0.8;
+              const frontY = veh.y + ny * bh * 0.8;
+
+              // Headlight glow cone at night
+              if (nightGlow > 0.1) {
+                p.fill(255, 240, 180, nightGlow * 40);
+                p.ellipse(frontX + nx * hlGlowSize, frontY + ny * hlGlowSize, hlGlowSize * 3, hlGlowSize * 1.5);
+              }
+
+              // Left headlight
+              p.fill(255, 240, 180, hlAlpha);
+              p.ellipse(frontX - ny * 1.5, frontY + nx * 1.5, 2, 2);
+              // Right headlight
+              p.ellipse(frontX + ny * 1.5, frontY - nx * 1.5, 2, 2);
+
+              // Brake lights (2 small red dots at rear)
+              const rearX = veh.x - nx * bw * 0.8;
+              const rearY = veh.y - ny * bh * 0.8;
+              const blAlpha = 120 + nightGlow * 80;
+              p.fill(255, 30, 30, blAlpha);
+              p.ellipse(rearX - ny * 1.5, rearY + nx * 1.5, 1.5, 1.5);
+              p.ellipse(rearX + ny * 1.5, rearY - nx * 1.5, 1.5, 1.5);
+
+            } else {
+              // ── City LOD: Simple dot + glow ──
+              p.noStroke();
+
+              // Headlight glow (brighter at night)
+              const glowA = 30 + nightGlow * 30;
+              p.fill(255, 240, 180, glowA);
+              p.ellipse(veh.x, veh.y, s * 5, s * 2.5);
+
+              // Simple body diamond using type color
+              p.fill(cr, cg, cb, 220);
+              p.beginShape();
+              p.vertex(veh.x, veh.y - 2);
+              p.vertex(veh.x + s, veh.y);
+              p.vertex(veh.x, veh.y + 2);
+              p.vertex(veh.x - s, veh.y);
+              p.endShape(p.CLOSE);
+            }
           }
         }
 

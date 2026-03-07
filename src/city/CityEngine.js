@@ -255,6 +255,13 @@ const PED_TYPES = [
 let vehicles = [];
 const MAX_VEHICLES = 120;
 
+const VEHICLE_TYPES = [
+  { id: 'sedan',  bodyColor: '#44AAFF', size: 4, speed: [0.8, 1.2] },
+  { id: 'taxi',   bodyColor: '#FFCC00', size: 4, speed: [0.6, 0.9] },
+  { id: 'van',    bodyColor: '#888888', size: 6, speed: [0.5, 0.8] },
+  { id: 'sports', bodyColor: '#FF4444', size: 3, speed: [1.2, 1.8] },
+];
+
 const cityStats = {
   totalBuildings: 0,
   population: 0,
@@ -545,15 +552,19 @@ function updateVehicles(tps) {
     const startPos = worldToScreen(startGx, startGy);
     const endPos = worldToScreen(endGx, endGy);
 
+    const vehType = VEHICLE_TYPES[Math.floor(Math.random() * VEHICLE_TYPES.length)];
+    const [minSpd, maxSpd] = vehType.speed;
+
     vehicles.push({
       x: startPos.x,
       y: startPos.y,
       targetX: endPos.x,
       targetY: endPos.y,
-      speed: 0.8 + Math.random() * 0.6,
-      color: ['#FF4444', '#44AAFF', '#FFCC00', '#44FF88', '#FF88FF'][Math.floor(Math.random() * 5)],
-      size: 3,
+      speed: minSpd + Math.random() * (maxSpd - minSpd),
+      color: vehType.bodyColor,
+      size: vehType.size,
       spawnTime: Date.now(),
+      vehType,
     });
   }
 
