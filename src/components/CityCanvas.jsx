@@ -1759,7 +1759,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         pg.pop();
-        console.log('[Buffer] Ground buffer rendered');
       }
 
       // ── Pre-render buildings (Layer 1) to off-screen buffer ──
@@ -1819,7 +1818,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         bg.pop();
         needsBufferRebuildRef.current = false;
-        console.log('[Buffer] Building buffer rendered');
       }
 
       p.setup = () => {

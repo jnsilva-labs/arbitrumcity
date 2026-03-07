@@ -137,7 +137,7 @@ export default memo(function CityNav({ canvasRef }) {
     const gridX = mx * GRID_COLS;
     const gridY = my * GRID_ROWS;
     const clickPos = worldToScreen(gridX, gridY);
-    const gridCenter = worldToScreen(25, 20);
+    const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
     canvasRef.current.flyTo(-(clickPos.x - gridCenter.x), -(clickPos.y - gridCenter.y), canvasRef.current.getScale(), 400);
   };
 
@@ -146,8 +146,9 @@ export default memo(function CityNav({ canvasRef }) {
       {/* Bottom-center: Neighborhood pills (above ticker) */}
       <div className="fixed left-1/2 z-30 flex justify-center pointer-events-none"
         style={{ bottom: 68, transform: 'translateX(-50%)' }}>
-        <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto max-w-[90vw] pointer-events-auto
-                        bg-black/50 backdrop-blur-md rounded-full border border-white/15">
+        <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto pointer-events-auto
+                        bg-black/50 backdrop-blur-md rounded-full border border-white/15"
+             style={{ maxWidth: 'calc(100vw - 220px)' }}>
           {NEIGHBORHOODS.map((hood) => (
             <button
               key={hood.id}

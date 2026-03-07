@@ -284,7 +284,7 @@ export default function App() {
         <div className="flex flex-col items-center justify-center" style={{ pointerEvents: 'auto' }}>
           <div className="flex items-center gap-2">
             <span
-              className="font-pixel text-[18px] font-bold tracking-wider"
+              className="font-pixel text-[18px] font-bold tracking-wider whitespace-nowrap"
               style={{
                 background: 'linear-gradient(to right, #12AAFF, #9B59B6)',
                 WebkitBackgroundClip: 'text',
