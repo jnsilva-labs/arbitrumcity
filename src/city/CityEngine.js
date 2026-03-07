@@ -26,6 +26,53 @@ const BUILDING_TIERS = {
   landmark: 4,
 };
 
+// ── Metropolis Size Tiers ──
+export const SIZE_TIERS = {
+  tiny:       { spriteScale: 0.5, gridFootprint: [1, 1], minScore: 0 },
+  medium:     { spriteScale: 1.0, gridFootprint: [1, 1], minScore: 0.15 },
+  large:      { spriteScale: 1.25, gridFootprint: [1, 1], minScore: 0.45 },
+  skyscraper: { spriteScale: 1.8, gridFootprint: [2, 2], minScore: 0.70 },
+};
+
+// Sponsor protocols — guaranteed prominence
+const SPONSORS = ['Alchemy', 'Dune', 'LayerZero', 'GMX', 'Robinhood Chain', 'Fhenix'];
+
+// Default TVL estimates (millions USD) until live Dune data arrives
+const DEFAULT_TVL = {
+  'GMX': 600, 'Uniswap': 500, 'Aave': 900, 'Camelot': 120,
+  'Pendle': 400, 'Radiant': 80, 'SushiSwap': 60, 'Curve': 150,
+  'Balancer': 70, 'Stargate': 100, 'LayerZero': 200, 'Lido': 800,
+  'EigenLayer': 500, 'Compound': 200, 'Gains': 50, 'Vertex': 40,
+  '1inch': 30, 'Jones DAO': 25, 'Stryke': 20, 'Premia': 15,
+  'Treasure': 30, 'Xai': 35, 'Chainlink': 300, 'The Graph': 100,
+  'Ondo': 150, 'Arbitrum DAO': 1000, 'Robinhood Chain': 200,
+  'Fhenix': 100, 'Alchemy': 500, 'Dune': 100,
+  'Rocket Pool': 200, 'Beefy': 60, 'Yearn': 80, 'Hop': 30,
+  'Synapse': 25, 'Wormhole': 80, 'Trader Joe': 40, 'Snapshot': 10,
+};
+
+let liveTvlData = {};
+let liveTxVolume = {};
+
+export function updateTvlData(tvlMap) {
+  liveTvlData = { ...tvlMap };
+  recalculateTiers();
+}
+
+export function updateTxVolume(protocolName, count) {
+  liveTxVolume[protocolName] = (liveTxVolume[protocolName] || 0) + count;
+}
+
+// Generic building types for filling the city
+const FILLER_TYPES = [
+  { type: 'residential', sprite: null, sizeTier: 'tiny' },
+  { type: 'residential', sprite: null, sizeTier: 'tiny' },
+  { type: 'residential', sprite: null, sizeTier: 'tiny' },
+  { type: 'commercial', sprite: null, sizeTier: 'tiny' },
+  { type: 'commercial', sprite: null, sizeTier: 'medium' },
+  { type: 'residential', sprite: null, sizeTier: 'medium' },
+];
+
 // ---------------------------------------------------------------------------
 // Neighborhoods — twelve districts that partition the 50x40 grid
 // ---------------------------------------------------------------------------
@@ -177,11 +224,11 @@ let buildings = [];
 
 // Pedestrian system — tiny people walking between buildings
 let pedestrians = [];
-const MAX_PEDESTRIANS = 300;
+const MAX_PEDESTRIANS = 500;
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
-const MAX_VEHICLES = 60;
+const MAX_VEHICLES = 120;
 
 const cityStats = {
   totalBuildings: 0,
@@ -496,10 +543,57 @@ function updateVehicles(tps) {
 }
 
 // ---------------------------------------------------------------------------
-// Init — place protocol buildings
+// Importance scoring & tier assignment
+// ---------------------------------------------------------------------------
+
+function calculateImportanceScore(protocolName, isSponsor) {
+  const tvl = liveTvlData[protocolName] || DEFAULT_TVL[protocolName] || 10;
+  const maxTvl = 1000;
+  const normalizedTvl = Math.min(tvl / maxTvl, 1);
+
+  const txVol = liveTxVolume[protocolName] || 0;
+  const maxTx = 500;
+  const normalizedTx = Math.min(txVol / maxTx, 1);
+
+  let score = (normalizedTvl * 0.6) + (normalizedTx * 0.4);
+
+  if (isSponsor) score = Math.max(score * 2, 0.75);
+  return Math.min(score, 1);
+}
+
+function assignTier(score) {
+  if (score >= SIZE_TIERS.skyscraper.minScore) return 'skyscraper';
+  if (score >= SIZE_TIERS.large.minScore) return 'large';
+  if (score >= SIZE_TIERS.medium.minScore) return 'medium';
+  return 'tiny';
+}
+
+function recalculateTiers() {
+  for (const b of buildings) {
+    if (!b.protocol) continue;
+    b.importanceScore = calculateImportanceScore(b.protocol, b.isSponsor);
+    const newTier = assignTier(b.importanceScore);
+    if (newTier !== b.sizeTier) {
+      b.sizeTier = newTier;
+      b.tierChangeTime = Date.now(); // For growth animation
+    }
+  }
+}
+
+export function getTierConfig(tierName) {
+  return SIZE_TIERS[tierName] || SIZE_TIERS.medium;
+}
+
+// ---------------------------------------------------------------------------
+// Init — place protocol buildings + fill entire grid
 // ---------------------------------------------------------------------------
 function initCity() {
+  // Phase 1: Place all protocol buildings
   for (const proto of PROTOCOL_BUILDINGS) {
+    const isSponsor = proto.isSponsor || SPONSORS.includes(proto.protocol);
+    const importanceScore = calculateImportanceScore(proto.protocol, isSponsor);
+    const sizeTier = assignTier(importanceScore);
+
     const building = {
       id: `proto-${proto.protocol}`,
       gridX: proto.gridX,
@@ -508,28 +602,81 @@ function initCity() {
       tint: [...proto.tint],
       txCount: 0,
       gasPrice: 0,
-      spawnTime: Date.now(),
+      spawnTime: Date.now() - Math.random() * 10000, // Stagger for visual variety
       isDamaged: false,
       damageTime: null,
       variant: Math.floor(Math.random() * 4),
       protocol: proto.protocol,
       permanent: true,
-      activity: 0.1 + Math.random() * 0.3, // Start with some ambient activity
+      activity: 0.1 + Math.random() * 0.3,
       sector: proto.sector,
       sprite: proto.sprite || null,
-      isSponsor: proto.isSponsor || false,
+      isSponsor: isSponsor,
+      importanceScore,
+      sizeTier,
     };
 
     grid[proto.gridY * GRID_COLS + proto.gridX] = building;
     buildings.push(building);
   }
 
+  // Phase 2: Fill ALL remaining empty cells with generic filler buildings
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      if (grid[gy * GRID_COLS + gx]) continue; // Already occupied
+
+      const neighborhood = getNeighborhoodForCell(gx, gy);
+      const nColor = neighborhood ? neighborhood.color : '#888888';
+
+      // Parse neighborhood color for tint
+      const hexToRgb = (hex) => {
+        const r = parseInt(hex.slice(1, 3), 16);
+        const g = parseInt(hex.slice(3, 5), 16);
+        const b = parseInt(hex.slice(5, 7), 16);
+        return [r, g, b];
+      };
+      const baseTint = hexToRgb(nColor);
+
+      // Vary the tint slightly for visual variety
+      const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
+
+      // Occasional medium buildings for variety (20% chance), rest tiny
+      const sizeTier = Math.random() < 0.2 ? 'medium' : 'tiny';
+      const type = sizeTier === 'medium' ? 'commercial' : 'residential';
+
+      const building = {
+        id: `filler-${gx}-${gy}`,
+        gridX: gx,
+        gridY: gy,
+        type,
+        tint,
+        txCount: 0,
+        gasPrice: 0,
+        spawnTime: Date.now() - Math.random() * 10000,
+        isDamaged: false,
+        damageTime: null,
+        variant: Math.floor(Math.random() * 4),
+        protocol: null,
+        permanent: false,
+        activity: Math.random() * 0.15, // Low ambient activity for filler
+        sector: neighborhood ? neighborhood.id : null,
+        sprite: null, // Will use procedural fallback
+        isSponsor: false,
+        importanceScore: 0,
+        sizeTier,
+      };
+
+      grid[gy * GRID_COLS + gx] = building;
+      buildings.push(building);
+    }
+  }
+
   cityStats.totalBuildings = buildings.length;
   cityStats.totalProtocols = PROTOCOL_BUILDINGS.length;
   cityStats.neighborhoodStats = getNeighborhoodStats();
 
-  // Seed some initial pedestrians
-  for (let i = 0; i < 50; i++) {
+  // Seed initial pedestrians (more now since we have a full city)
+  for (let i = 0; i < 80; i++) {
     updatePedestrians(100);
   }
 }
@@ -539,65 +686,59 @@ function initCity() {
 // ---------------------------------------------------------------------------
 export function processBlock(blockData) {
   const { blockNumber, transactionCount, gasPrice } = blockData;
-  const type = selectBuildingType(transactionCount);
-  const tint = getGasTint(gasPrice);
 
+  // Decay all building activity
   decayAllActivity();
+
+  // Update pedestrians and vehicles based on activity
   updatePedestrians(transactionCount);
   updateVehicles(transactionCount);
 
-  const targetNeighborhood = findNeighborhoodWithMostSpace();
-  let cell = findEmptyCell(targetNeighborhood);
-  if (!cell) cell = findEmptyCell(null);
-
-  if (!cell) {
-    const weakest = findWeakestBuilding(type);
-    if (weakest) {
-      cell = { gx: weakest.gridX, gy: weakest.gridY };
-      buildings = buildings.filter(b => b !== weakest);
-      grid[cell.gy * GRID_COLS + cell.gx] = null;
-    } else {
-      cityStats.totalTxCount += transactionCount;
-      cityStats.population = cityStats.totalTxCount * 100;
-      return null;
+  // Update protocol building activity from TX counts
+  if (blockData.protocolTxCounts) {
+    for (const [protocol, count] of Object.entries(blockData.protocolTxCounts)) {
+      const building = buildings.find(b => b.protocol === protocol);
+      if (building && count > 0) {
+        building.activity = Math.min(1, building.activity + count * 0.1);
+        building.txCount += count;
+      }
     }
   }
 
-  const neighborhood = getNeighborhoodForCell(cell.gx, cell.gy);
-  const sector = neighborhood ? neighborhood.id : null;
+  // Update live TX volume for tier recalculation
+  if (blockData.protocolTxCounts) {
+    for (const [protocol, count] of Object.entries(blockData.protocolTxCounts)) {
+      updateTxVolume(protocol, count);
+    }
+  }
 
-  const building = {
-    id: blockNumber,
-    gridX: cell.gx,
-    gridY: cell.gy,
-    type,
-    tint,
-    txCount: transactionCount,
-    gasPrice,
-    spawnTime: Date.now(),
-    isDamaged: false,
-    damageTime: null,
-    variant: Math.floor(Math.random() * 4),
-    protocol: null,
-    permanent: false,
-    activity: 0,
-    sector,
-    sprite: null,
-  };
-
-  grid[cell.gy * GRID_COLS + cell.gx] = building;
-  buildings.push(building);
-
-  cityStats.totalBuildings = buildings.length;
+  // Update city stats
   cityStats.totalTxCount += transactionCount;
   cityStats.population = cityStats.totalTxCount * 100;
-  cityStats.neighborhoodStats = getNeighborhoodStats();
   if (transactionCount > cityStats.richestBlockTxs) {
     cityStats.richestBlock = blockNumber;
     cityStats.richestBlockTxs = transactionCount;
   }
 
-  return building;
+  // Boost activity on nearby filler buildings when protocol buildings are active
+  for (const b of buildings) {
+    if (b.protocol && b.activity > 0.3) {
+      // Spread activity to adjacent filler buildings
+      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      for (const [dx, dy] of dirs) {
+        const nx = b.gridX + dx;
+        const ny = b.gridY + dy;
+        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+          const neighbor = grid[ny * GRID_COLS + nx];
+          if (neighbor && !neighbor.protocol) {
+            neighbor.activity = Math.min(0.5, neighbor.activity + b.activity * 0.05);
+          }
+        }
+      }
+    }
+  }
+
+  return null; // No longer returns a building — city is static
 }
 
 // ---------------------------------------------------------------------------
@@ -614,11 +755,25 @@ export function pulseProtocol(protocolName, intensity) {
 // Damage a random non-permanent building
 // ---------------------------------------------------------------------------
 export function damageRandomBuilding() {
-  const undamaged = buildings.filter(b => !b.isDamaged && !b.permanent);
-  if (undamaged.length === 0) return null;
-  const target = undamaged[Math.floor(Math.random() * undamaged.length)];
+  // "Power outage" effect — dims lights in a section of the city
+  const candidates = buildings.filter(b => !b.isDamaged && b.activity > 0);
+  if (candidates.length === 0) return null;
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
   target.isDamaged = true;
   target.damageTime = Date.now();
+  target.activity = 0; // Lights out
+  // Also dim nearby buildings
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1]];
+  for (const [dx, dy] of dirs) {
+    const nx = target.gridX + dx;
+    const ny = target.gridY + dy;
+    if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+      const neighbor = grid[ny * GRID_COLS + nx];
+      if (neighbor) {
+        neighbor.activity = Math.max(0, neighbor.activity * 0.3);
+      }
+    }
+  }
   return target;
 }
 
@@ -642,3 +797,6 @@ export function reset() {
 
 // Initialize on module load
 reset();
+
+// Additional named exports for tier system
+export { recalculateTiers, calculateImportanceScore, assignTier };
