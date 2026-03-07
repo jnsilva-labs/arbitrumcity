@@ -1,0 +1,796 @@
+import { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import p5 from 'p5';
+import {
+  TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
+  NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
+  getPedestrians, getVehicles,
+} from '../city/CityEngine';
+
+// ── Protocol Sprite Loader ──────────────────────────────────────────
+// Each protocol building has a `sprite` key in CityEngine.
+// We attempt to load `/assets/buildings/iso_{key}.png`.
+// Falls back to procedural rendering if sprite not found.
+function buildSpriteMap() {
+  const knownSprites = [
+    'uniswap', 'camelot', 'sushiswap', 'curve', 'balancer',
+    'aave', 'compound', 'radiant',
+    'gmx', 'gains', 'vertex',
+    'stryke', 'jones', 'premia',
+    'pendle', 'beefy',
+    'stargate', 'layerzero', 'hop', 'synapse',
+    'treasure',
+    'chainlink', 'thegraph', 'pyth',
+    'lido', 'rocketpool',
+    'arbitrum_dao',
+    'trader_joe', 'xai', 'eigenlayer', 'ondo', '1inch',
+    'ramses', 'pancakeswap', 'morpho', 'silo',
+    // Batch 4 unique sprites
+    'yearn', 'wormhole', 'livepeer', 'safe', 'synthetix', 'frax', 'orbit', 'snapshot',
+    // Sponsor landmarks
+    'alchemy', 'dune', 'robinhood', 'fhenix',
+    // Generic category sprites
+    'bridge_generic', 'derivatives_generic', 'options_generic', 'governance_generic',
+    'lending_generic', 'yield_generic', 'staking_generic', 'gaming_generic',
+    'rwa_generic', 'aggregator_generic',
+    // Generic fallbacks
+    'residential_a', 'commercial_a', 'office_a', 'skyscraper_a', 'damaged',
+  ];
+  const map = {};
+  for (const key of knownSprites) {
+    map[key] = `/assets/buildings/iso_${key}.png`;
+  }
+  return map;
+}
+
+const SPRITE_PATHS = buildSpriteMap();
+
+// ── Neighborhood ground tint ────────────────────────────────────────
+const NEIGHBORHOOD_TINT = {
+  defi:        [18, 100, 200],
+  lending:     [140, 50, 180],
+  derivatives: [200, 170, 40],
+  options:     [200, 30, 50],
+  yield:       [40, 180, 80],
+  bridge:      [0, 200, 255],
+  gaming:      [200, 0, 100],
+  infra:       [100, 160, 200],
+  rwa:         [200, 170, 40],
+  governance:  [33, 49, 71],
+  staking:     [30, 100, 255],
+  aggregator:  [255, 100, 50],
+};
+
+// ── Isometric Diamond ───────────────────────────────────────────────
+function drawIsoDiamond(p, cx, cy, w, h, fillColor, strokeColor) {
+  p.fill(fillColor[0], fillColor[1], fillColor[2], fillColor[3] ?? 255);
+  if (strokeColor) {
+    p.stroke(strokeColor[0], strokeColor[1], strokeColor[2], strokeColor[3] ?? 255);
+    p.strokeWeight(0.5);
+  } else {
+    p.noStroke();
+  }
+  p.beginShape();
+  p.vertex(cx, cy - h / 2);
+  p.vertex(cx + w / 2, cy);
+  p.vertex(cx, cy + h / 2);
+  p.vertex(cx - w / 2, cy);
+  p.endShape(p.CLOSE);
+  p.noStroke();
+}
+
+// ── Isometric Box (procedural building fallback) ────────────────────
+function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul) {
+  const hw = TILE_W / 2;
+  const hh = TILE_H / 2;
+  const boost = (activity || 0) * 40;
+
+  const lr = Math.min(255, tint[0] * 0.12 + 12 + boost);
+  const lg = Math.min(255, tint[1] * 0.12 + 16 + boost);
+  const lb = Math.min(255, tint[2] * 0.12 + 30 + boost);
+
+  const rr = Math.min(255, tint[0] * 0.08 + 8 + boost * 0.6);
+  const rg = Math.min(255, tint[1] * 0.08 + 11 + boost * 0.6);
+  const rb = Math.min(255, tint[2] * 0.08 + 22 + boost * 0.6);
+
+  const tr = Math.min(255, tint[0] * 0.15 + 16 + boost);
+  const tg = Math.min(255, tint[1] * 0.15 + 20 + boost);
+  const tb = Math.min(255, tint[2] * 0.15 + 38 + boost);
+
+  p.noStroke();
+
+  // Left face
+  p.fill(lr, lg, lb);
+  p.beginShape();
+  p.vertex(cx - hw, cy);
+  p.vertex(cx, cy + hh);
+  p.vertex(cx, cy + hh - bh);
+  p.vertex(cx - hw, cy - bh);
+  p.endShape(p.CLOSE);
+
+  // Right face
+  p.fill(rr, rg, rb);
+  p.beginShape();
+  p.vertex(cx, cy + hh);
+  p.vertex(cx + hw, cy);
+  p.vertex(cx + hw, cy - bh);
+  p.vertex(cx, cy + hh - bh);
+  p.endShape(p.CLOSE);
+
+  // Top face
+  p.fill(tr, tg, tb);
+  p.beginShape();
+  p.vertex(cx, cy - hh - bh);
+  p.vertex(cx + hw, cy - bh);
+  p.vertex(cx, cy + hh - bh);
+  p.vertex(cx - hw, cy - bh);
+  p.endShape(p.CLOSE);
+
+  // Edge highlights
+  p.stroke(tint[0], tint[1], tint[2], 35 + boost * 1.5);
+  p.strokeWeight(1);
+  p.line(cx - hw, cy, cx - hw, cy - bh);
+  p.line(cx + hw, cy, cx + hw, cy - bh);
+  p.line(cx, cy + hh, cx, cy + hh - bh);
+  p.noStroke();
+
+  // Window glow dots (brighter at night)
+  const wm = windowMul ?? 1;
+  const windowRows = Math.max(1, Math.floor(bh / 14));
+  const glowAlpha = (100 + boost * 3) * wm;
+  for (let i = 0; i < windowRows; i++) {
+    const wy = cy + hh - bh + 6 + i * 12;
+    if (wy > cy + hh - 6) break;
+    p.fill(tint[0], tint[1], tint[2], glowAlpha);
+    p.rect(cx - hw + 8, wy, 3, 2);
+    p.rect(cx - hw + 18, wy, 3, 2);
+    p.fill(tint[0], tint[1], tint[2], glowAlpha * 0.7);
+    p.rect(cx + 6, wy, 3, 2);
+    p.rect(cx + 16, wy, 3, 2);
+  }
+}
+
+// ── Day/Night Cycle ─────────────────────────────────────────────────
+// Full cycle every 5 minutes for demo impact
+const DAY_CYCLE_MS = 300_000;
+
+function lerp(a, b, t) {
+  return a + (b - a) * Math.max(0, Math.min(1, t));
+}
+
+function getDayNight() {
+  const t = (Date.now() / DAY_CYCLE_MS) % 1; // 0‑1 position in cycle
+  // sunHeight: -1 = midnight, +1 = noon
+  const sunHeight = Math.sin(t * Math.PI * 2 - Math.PI / 2);
+  const day = Math.max(0, sunHeight);        // 0 at night → 1 at noon
+  const night = Math.max(0, -sunHeight);      // 1 at midnight → 0 at noon
+
+  // Dawn / dusk intensity (peaks when sun near horizon)
+  const horizon = 1 - Math.abs(sunHeight);
+  const warm = Math.pow(Math.max(0, (horizon - 0.55) / 0.45), 1.4);
+
+  // Is it the "rising" half (0 → 0.5) or "setting" half (0.5 → 1)?
+  const isRising = t < 0.5;
+
+  // Sky background — Arbitrum navy palette
+  const bgR = lerp(13, 33, day) + warm * 40;
+  const bgG = lerp(26, 49, day) + warm * 18;
+  const bgB = lerp(45, 71, day) - warm * 10;
+
+  // Stars fade during day, bright at night
+  const starAlpha = Math.pow(night, 0.6);
+
+  // Ambient glow — Arbitrum Blue at night, warm orange at dawn/dusk
+  const glowR = lerp(18, 60, day) + warm * 180;
+  const glowG = lerp(120, 140, day) + warm * 70;
+  const glowB = lerp(255, 180, day) - warm * 60;
+  const glowIntensity = lerp(0.035, 0.015, day) + warm * 0.025;
+
+  // Ground tile brightness
+  const groundBoost = lerp(0, 0.06, day) + warm * 0.03;
+
+  // Window glow in procedural buildings
+  const windowMul = lerp(1.0, 0.25, day);
+
+  // Label for HUD
+  let phase;
+  if (day > 0.6) phase = 'DAY';
+  else if (night > 0.6) phase = 'NIGHT';
+  else if (isRising) phase = 'DAWN';
+  else phase = 'DUSK';
+
+  return {
+    day, night, warm, phase,
+    bgR, bgG, bgB,
+    starAlpha,
+    glowR, glowG, glowB, glowIntensity,
+    groundBoost,
+    windowMul,
+  };
+}
+
+// ── Starfield ───────────────────────────────────────────────────────
+function createStars(width, height) {
+  const stars = [];
+  for (let i = 0; i < 400; i++) {
+    stars.push({
+      x: Math.random() * width * 1.5 - width * 0.25,
+      y: Math.random() * height * 0.55,
+      opacity: 0.08 + Math.random() * 0.35,
+      size: Math.random() < 0.08 ? 2 : 1,
+      twinkleSpeed: 0.003 + Math.random() * 0.008,
+    });
+  }
+  return stars;
+}
+
+function drawStars(p, stars, fc) {
+  p.noStroke();
+  for (const star of stars) {
+    const twinkle = star.opacity + Math.sin(fc * star.twinkleSpeed) * 0.12;
+    p.fill(200, 220, 255, twinkle * 255);
+    p.rect(star.x, star.y, star.size, star.size);
+  }
+}
+
+// ── React Component ─────────────────────────────────────────────────
+const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather }, ref) {
+  const containerRef = useRef(null);
+  const p5Ref = useRef(null);
+  const starsRef = useRef(null);
+  const frameCountRef = useRef(0);
+  const spritesRef = useRef({});
+  const spriteLoadedRef = useRef(new Set());
+  const spriteLoadedOkRef = useRef(new Set());
+
+  // Camera state (start zoomed out so user can see the full city)
+  const camRef = useRef({ x: 0, y: 0 });
+  const scaleRef = useRef(0.75);
+  const dragRef = useRef({
+    active: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0,
+  });
+
+  // Ref bridge — sync latest props into p5 draw loop
+  const buildingsRef = useRef(buildings);
+  const particlesRef = useRef(particles);
+  const globalFlashRef = useRef(globalFlash);
+  const weatherRef = useRef(weather);
+  buildingsRef.current = buildings;
+  particlesRef.current = particles;
+  globalFlashRef.current = globalFlash;
+  weatherRef.current = weather;
+
+  useImperativeHandle(ref, () => ({
+    capture: (blockNumber) => {
+      if (p5Ref.current) {
+        p5Ref.current.saveCanvas(`arbitrum-city-block-${blockNumber}`, 'png');
+      }
+    },
+  }));
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const { cols, rows } = getGridSize();
+    const gridCenterGX = Math.floor(cols / 2);
+    const gridCenterGY = Math.floor(rows / 2);
+
+    const sketch = (p) => {
+      // Lazy sprite loader — p5.js v2 loadImage() returns a Promise
+      function getSprite(key) {
+        if (!key) return null;
+
+        // Already loaded — fast path
+        if (spriteLoadedOkRef.current.has(key)) {
+          return spritesRef.current[key]; // This is the resolved p5.Image
+        }
+
+        // Already attempted (loading in progress or failed)
+        if (spriteLoadedRef.current.has(key)) return null;
+
+        // First attempt — trigger async load
+        const path = SPRITE_PATHS[key];
+        if (!path) return null;
+
+        spriteLoadedRef.current.add(key);
+
+        // p5.js v2: loadImage returns Promise<p5.Image>
+        p.loadImage(path).then((img) => {
+          spritesRef.current[key] = img; // Store the resolved Image object
+          spriteLoadedOkRef.current.add(key);
+        }).catch(() => {
+          console.warn(`[Sprite] Failed: ${key} → ${path}`);
+        });
+
+        return null; // Not loaded yet — use procedural fallback this frame
+      }
+
+      p.setup = () => {
+        const w = containerRef.current.offsetWidth;
+        const h = containerRef.current.offsetHeight;
+        p.createCanvas(w, h);
+        p.pixelDensity(1);
+        p.noSmooth();
+        starsRef.current = createStars(w, h);
+      };
+
+      p.draw = () => {
+        frameCountRef.current++;
+        const fc = frameCountRef.current;
+        const currentBuildings = buildingsRef.current;
+        const currentParticles = particlesRef.current;
+        const currentFlash = globalFlashRef.current;
+        const cam = camRef.current;
+
+        // ── Day/Night state ──
+        const dn = getDayNight();
+
+        // ── Background (shifts with time of day) ──
+        p.background(dn.bgR, dn.bgG, dn.bgB);
+
+        // Horizon gradient during dawn/dusk
+        if (dn.warm > 0.05) {
+          p.noStroke();
+          const horizonY = p.height * 0.45;
+          for (let i = 0; i < 8; i++) {
+            const frac = i / 8;
+            p.fill(255, 120 + frac * 60, 40, dn.warm * (1 - frac) * 55);
+            p.rect(0, horizonY + i * 30, p.width, 30);
+          }
+        }
+
+        // ── Stars (screen-space, fade with daylight) ──
+        if (starsRef.current && dn.starAlpha > 0.01) {
+          p.noStroke();
+          for (const star of starsRef.current) {
+            const twinkle = star.opacity + Math.sin(fc * star.twinkleSpeed) * 0.12;
+            p.fill(180, 220, 255, twinkle * dn.starAlpha * 255);
+            p.rect(star.x, star.y, star.size, star.size);
+          }
+        }
+
+        // ── Camera transform (with zoom) ──
+        p.push();
+        const gridCenter = worldToScreen(gridCenterGX, gridCenterGY);
+        const scale = scaleRef.current;
+        p.translate(p.width / 2 + cam.x, p.height / 2 + cam.y);
+        p.scale(scale);
+        p.translate(-gridCenter.x, -gridCenter.y);
+
+        // ── Ambient city glow (shifts warm at dawn/dusk) ──
+        p.noStroke();
+        for (let r = 280; r > 0; r -= 10) {
+          const alpha = (1 - r / 280) * dn.glowIntensity;
+          p.fill(dn.glowR, dn.glowG, dn.glowB, alpha * 255);
+          p.ellipse(gridCenter.x, gridCenter.y - 40, r * 5, r * 2.5);
+        }
+
+        // ── Ground tiles with neighborhood tinting ──
+        const occupiedCells = new Set();
+        if (currentBuildings) {
+          for (const b of currentBuildings) {
+            occupiedCells.add(`${b.gridX},${b.gridY}`);
+          }
+        }
+
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            const pos = worldToScreen(gx, gy);
+            const isOccupied = occupiedCells.has(`${gx},${gy}`);
+            const checker = (gx + gy) % 2 === 0;
+            const neighborhood = getNeighborhoodForCell(gx, gy);
+
+            let baseR = 13, baseG = 20, baseB = 35;
+            if (neighborhood) {
+              const nt = NEIGHBORHOOD_TINT[neighborhood.id];
+              if (nt) {
+                const ntMul = 0.04 + dn.groundBoost;
+                baseR += nt[0] * ntMul;
+                baseG += nt[1] * ntMul;
+                baseB += nt[2] * ntMul;
+              }
+            }
+
+            const alphaBase = checker ? 170 : 135;
+            const fillColor = isOccupied
+              ? [baseR + 8, baseG + 8, baseB + 14, alphaBase + 40]
+              : [baseR, baseG, baseB, alphaBase];
+
+            const strokeColor = neighborhood
+              ? [baseR + 10, baseG + 15, baseB + 25, 55]
+              : [20, 26, 44, 35];
+
+            drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
+          }
+        }
+
+        // ── Neighborhood labels ──
+        p.textAlign(p.CENTER, p.CENTER);
+        for (const n of NEIGHBORHOODS) {
+          const centerGX = (n.bounds.x1 + n.bounds.x2) / 2;
+          const centerGY = (n.bounds.y1 + n.bounds.y2) / 2;
+          const labelPos = worldToScreen(centerGX, centerGY);
+
+          const cr = parseInt(n.color.slice(1, 3), 16);
+          const cg = parseInt(n.color.slice(3, 5), 16);
+          const cb = parseInt(n.color.slice(5, 7), 16);
+          const pulse = 0.6 + Math.sin(fc * 0.012) * 0.2;
+
+          p.textFont('monospace');
+          p.textSize(10);
+          p.fill(cr, cg, cb, pulse * 35);
+          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 8);
+          p.fill(cr, cg, cb, pulse * 70);
+          p.textSize(9);
+          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 8);
+          p.fill(cr, cg, cb, 170);
+          p.textSize(8);
+          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 7);
+        }
+
+        // ── Pedestrians (behind buildings for depth) ──
+        const currentPedestrians = getPedestrians();
+        if (currentPedestrians && currentPedestrians.length > 0) {
+          for (const ped of currentPedestrians) {
+            const age = Date.now() - ped.spawnTime;
+            const fadeIn = Math.min(age / 300, 1);
+            const cr = parseInt(ped.color.slice(1, 3), 16);
+            const cg = parseInt(ped.color.slice(3, 5), 16);
+            const cb = parseInt(ped.color.slice(5, 7), 16);
+
+            // Walking animation — bobbing effect
+            const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
+
+            // Glow
+            p.fill(cr, cg, cb, 30 * fadeIn);
+            p.noStroke();
+            p.ellipse(ped.x, ped.y + bob - 1, ped.size * 4, ped.size * 2);
+
+            // Body
+            p.fill(cr, cg, cb, 200 * fadeIn);
+            p.rect(ped.x - ped.size / 2, ped.y + bob - ped.size, ped.size, ped.size);
+
+            // Head
+            p.fill(255, 220, 180, 200 * fadeIn);
+            p.rect(ped.x - ped.size * 0.3, ped.y + bob - ped.size * 1.6, ped.size * 0.6, ped.size * 0.5);
+          }
+        }
+
+        // ── Vehicles ──
+        const currentVehicles = getVehicles();
+        if (currentVehicles && currentVehicles.length > 0) {
+          for (const veh of currentVehicles) {
+            const cr = parseInt(veh.color.slice(1, 3), 16);
+            const cg = parseInt(veh.color.slice(3, 5), 16);
+            const cb = parseInt(veh.color.slice(5, 7), 16);
+
+            // Headlight glow
+            p.fill(cr, cg, cb, 40);
+            p.noStroke();
+            p.ellipse(veh.x, veh.y, veh.size * 5, veh.size * 2.5);
+
+            // Vehicle body (small isometric rectangle)
+            p.fill(cr, cg, cb, 230);
+            p.beginShape();
+            p.vertex(veh.x, veh.y - 2);
+            p.vertex(veh.x + veh.size, veh.y);
+            p.vertex(veh.x, veh.y + 2);
+            p.vertex(veh.x - veh.size, veh.y);
+            p.endShape(p.CLOSE);
+
+            // Windshield
+            p.fill(200, 230, 255, 150);
+            p.rect(veh.x - 1, veh.y - 2, 2, 1);
+          }
+        }
+
+        // ── Buildings (depth-sorted back-to-front) ──
+        if (currentBuildings && currentBuildings.length > 0) {
+          const sorted = [...currentBuildings].sort((a, b) => {
+            const da = a.gridX + a.gridY;
+            const db = b.gridX + b.gridY;
+            return da !== db ? da - db : a.gridX - b.gridX;
+          });
+
+          for (const building of sorted) {
+            const pos = worldToScreen(building.gridX, building.gridY);
+
+            // Spawn animation
+            const elapsed = Date.now() - building.spawnTime;
+            const t = Math.min(elapsed / 800, 1);
+            const ease = 1 - Math.pow(1 - t, 3);
+
+            const bh = BUILDING_HEIGHTS[building.type] || 80;
+
+            // ── Sponsor glow (extra large behind-building effect) ──
+            if (building.isSponsor) {
+              const sponsorPulse = 0.4 + Math.sin(fc * 0.04) * 0.3;
+              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 50);
+              p.noStroke();
+              p.ellipse(pos.x, pos.y - bh * 0.4, TILE_W * 3, TILE_H * 5);
+            }
+
+            // ── Activity pulse glow ──
+            if (building.activity > 0) {
+              const pulseAlpha = building.activity * (0.5 + Math.sin(fc * 0.1) * 0.3);
+              p.fill(building.tint[0], building.tint[1], building.tint[2], pulseAlpha * 70);
+              p.noStroke();
+              p.ellipse(pos.x, pos.y - bh * 0.4, TILE_W * 1.6, TILE_H * 2.2);
+            }
+
+            // ── Try protocol-specific sprite ──
+            const sprite = getSprite(building.sprite);
+
+            p.push();
+            if (sprite) {
+              const sw = sprite.width;
+              const sh = sprite.height;
+              const drawH = sh * ease;
+
+              // Show sprites in their natural pixel art colors
+              // Only apply subtle day/night brightness adjustment
+              if (building.isSponsor) {
+                // Sponsors: full brightness warm glow
+                p.tint(255, 250, 240, 255);
+              } else {
+                // Subtle day/night brightness (brighter during day)
+                const brightness = lerp(180, 255, dn.day);
+                p.tint(brightness, brightness + 3, brightness + 8, 255);
+              }
+
+              p.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - drawH, sw, drawH);
+              p.noTint();
+            } else {
+              // Procedural fallback
+              const buildH = bh * ease;
+              if (buildH > 1) {
+                drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul);
+              }
+            }
+
+            // ── Damage overlay ──
+            if (building.isDamaged) {
+              const dmgSprite = getSprite('damaged');
+              if (dmgSprite) {
+                p.tint(255, 255, 255, 100);
+                p.image(dmgSprite, pos.x - dmgSprite.width / 2, pos.y + TILE_H / 2 - dmgSprite.height, dmgSprite.width, dmgSprite.height);
+                p.noTint();
+              }
+              p.fill(123, 47, 190, 35);
+              p.noStroke();
+              const hw2 = TILE_W / 2;
+              const hh2 = TILE_H / 2;
+              p.beginShape();
+              p.vertex(pos.x - hw2, pos.y);
+              p.vertex(pos.x, pos.y + hh2);
+              p.vertex(pos.x, pos.y + hh2 - bh);
+              p.vertex(pos.x - hw2, pos.y - bh);
+              p.endShape(p.CLOSE);
+              p.beginShape();
+              p.vertex(pos.x, pos.y + hh2);
+              p.vertex(pos.x + hw2, pos.y);
+              p.vertex(pos.x + hw2, pos.y - bh);
+              p.vertex(pos.x, pos.y + hh2 - bh);
+              p.endShape(p.CLOSE);
+            }
+
+            // ── Protocol name label ──
+            if (building.protocol && building.permanent) {
+              const labelY = pos.y - bh * ease - 8;
+              p.textAlign(p.CENTER, p.BOTTOM);
+              p.textFont('monospace');
+
+              if (building.isSponsor) {
+                // Sponsor labels: bigger, brighter, with background pill
+                const labelText = building.protocol.toUpperCase();
+                const labelW = labelText.length * 5 + 8;
+
+                // Background pill
+                p.fill(0, 0, 0, 140);
+                p.noStroke();
+                p.rect(pos.x - labelW / 2, labelY - 10, labelW, 10, 2);
+
+                // Star icon
+                p.fill(255, 215, 0, 200);
+                p.textSize(6);
+                p.text('\u2605', pos.x - labelW / 2 + 5, labelY - 1);
+
+                // Name
+                p.fill(building.tint[0], building.tint[1], building.tint[2], 255);
+                p.textSize(7);
+                p.text(labelText, pos.x + 2, labelY);
+
+                // "SPONSOR" sub-label
+                p.fill(255, 215, 0, 120);
+                p.textSize(5);
+                p.text('SPONSOR', pos.x, labelY + 7);
+              } else {
+                // Regular protocol labels: subtle glow + crisp text
+                p.fill(building.tint[0], building.tint[1], building.tint[2], 100);
+                p.textSize(7);
+                p.text(building.protocol, pos.x, labelY);
+                p.fill(building.tint[0], building.tint[1], building.tint[2], 210);
+                p.textSize(6);
+                p.text(building.protocol, pos.x, labelY + 1);
+              }
+            }
+
+            p.pop();
+          }
+        }
+
+        // ── Particles (world-space) ──
+        if (currentParticles) {
+          currentParticles.update();
+          currentParticles.draw(p);
+        }
+
+        p.pop(); // End camera transform
+
+        // ── Global flash (gas spike = amber, whale alert = gold) ──
+        if (currentFlash && currentFlash > 0) {
+          if (currentFlash > 1) {
+            // Whale alert — golden flash
+            const whaleAlpha = (currentFlash - 1) * 80;
+            p.fill(255, 215, 0, whaleAlpha);
+            p.noStroke();
+            p.rect(0, 0, p.width, p.height);
+            // Whale banner at top
+            const bannerH = 32;
+            p.fill(0, 0, 0, 180);
+            p.rect(0, 0, p.width, bannerH);
+            p.fill(255, 215, 0, 255);
+            p.textAlign(p.CENTER, p.CENTER);
+            p.textFont('monospace');
+            p.textSize(12);
+            p.text('\u{1F40B}  WHALE ALERT  \u{1F40B}', p.width / 2, bannerH / 2);
+          } else {
+            // Gas spike — amber flash
+            p.fill(229, 115, 16, currentFlash * 50);
+            p.noStroke();
+            p.rect(0, 0, p.width, p.height);
+          }
+        }
+
+        // ── Weather effects (screen-space) ──
+        const currentWeather = weatherRef.current;
+        if (currentWeather) {
+          currentWeather.update(p.width, p.height);
+          currentWeather.render(p, cam.x, cam.y, p.width, p.height);
+        }
+
+        // ── Sponsor bar (bottom of screen — Arbitrum branded) ──
+        const barH = 26;
+        const barY = p.height - barH;
+        p.fill(13, 26, 45, 235);
+        p.noStroke();
+        p.rect(0, barY, p.width, barH);
+        // Arbitrum blue gradient top border
+        for (let gx = 0; gx < p.width; gx += 2) {
+          const gProgress = gx / p.width;
+          const gR = lerp(18, 229, gProgress);
+          const gG = lerp(170, 115, gProgress);
+          const gB = lerp(255, 16, gProgress);
+          p.stroke(gR, gG, gB, 120);
+          p.strokeWeight(1);
+          p.point(gx, barY);
+        }
+        p.noStroke();
+
+        p.textAlign(p.CENTER, p.CENTER);
+        p.textFont('monospace');
+        p.textSize(8);
+        p.fill(104, 137, 170, 180);
+        p.text('Powered by:', 55, barY + barH / 2);
+
+        const sponsors = [
+          { name: 'ALCHEMY', color: [18, 170, 255] },
+          { name: 'DUNE', color: [255, 140, 50] },
+          { name: 'LAYERZERO', color: [255, 255, 255] },
+          { name: 'GMX', color: [46, 66, 248] },
+          { name: 'ROBINHOOD', color: [0, 200, 80] },
+          { name: 'FHENIX', color: [148, 0, 211] },
+        ];
+        const startX = 130;
+        const spacing = (p.width - 180) / sponsors.length;
+        for (let i = 0; i < sponsors.length; i++) {
+          const s = sponsors[i];
+          const sx = startX + i * spacing;
+          const pulse = 0.7 + Math.sin(fc * 0.02 + i * 1.2) * 0.3;
+          p.fill(s.color[0], s.color[1], s.color[2], 200 * pulse);
+          p.textSize(8);
+          p.text(s.name, sx, barY + barH / 2);
+        }
+
+        // ── HUD overlay ──
+        p.noStroke();
+        p.fill(90, 113, 148, 60);
+        p.textAlign(p.LEFT, p.BOTTOM);
+        p.textFont('monospace');
+        p.textSize(9);
+        const phaseIcon = dn.phase === 'DAY' ? '\u2600' : dn.phase === 'NIGHT' ? '\u263E' : dn.phase === 'DAWN' ? '\u2600\u2191' : '\u263E\u2191';
+        const zoomPct = Math.round(scaleRef.current * 100);
+        p.text(`${phaseIcon} ${dn.phase}  |  Scroll to zoom (${zoomPct}%)  |  Drag to explore`, 12, barY - 8);
+
+        // Pedestrian/vehicle count
+        const pedCount = currentPedestrians ? currentPedestrians.length : 0;
+        const vehCount = currentVehicles ? currentVehicles.length : 0;
+        p.textAlign(p.RIGHT, p.BOTTOM);
+        p.fill(90, 113, 148, 80);
+        p.text(`${pedCount} citizens | ${vehCount} vehicles`, p.width - 12, barY - 8);
+      };
+
+      // ── Camera drag controls ──
+      p.mousePressed = () => {
+        if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) return;
+        dragRef.current = {
+          active: true,
+          startX: p.mouseX,
+          startY: p.mouseY,
+          startCamX: camRef.current.x,
+          startCamY: camRef.current.y,
+        };
+        if (containerRef.current) containerRef.current.style.cursor = 'grabbing';
+      };
+
+      p.mouseDragged = () => {
+        if (!dragRef.current.active) return;
+        camRef.current.x = dragRef.current.startCamX + (p.mouseX - dragRef.current.startX);
+        camRef.current.y = dragRef.current.startCamY + (p.mouseY - dragRef.current.startY);
+      };
+
+      p.mouseReleased = () => {
+        dragRef.current.active = false;
+        if (containerRef.current) containerRef.current.style.cursor = 'grab';
+      };
+
+      // ── Zoom controls (mouse wheel) ──
+      p.mouseWheel = (event) => {
+        // Only zoom when mouse is over canvas
+        if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) return;
+
+        const oldScale = scaleRef.current;
+        const zoomSpeed = 0.001;
+        const delta = -event.delta * zoomSpeed;
+        const newScale = Math.max(0.2, Math.min(3.0, oldScale + delta * oldScale));
+
+        // Zoom toward mouse position (keeps point under cursor stable)
+        const mx = p.mouseX - p.width / 2 - camRef.current.x;
+        const my = p.mouseY - p.height / 2 - camRef.current.y;
+        const factor = 1 - newScale / oldScale;
+        camRef.current.x += mx * factor;
+        camRef.current.y += my * factor;
+
+        scaleRef.current = newScale;
+        return false; // Prevent page scroll
+      };
+
+      p.windowResized = () => {
+        if (containerRef.current) {
+          const w = containerRef.current.offsetWidth;
+          const h = containerRef.current.offsetHeight;
+          p.resizeCanvas(w, h);
+          starsRef.current = createStars(w, h);
+        }
+      };
+    };
+
+    p5Ref.current = new p5(sketch, containerRef.current);
+
+    return () => {
+      if (p5Ref.current) {
+        p5Ref.current.remove();
+        p5Ref.current = null;
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      className="flex-1 h-full"
+      style={{ background: 'var(--bg)', overflow: 'hidden', cursor: 'grab' }}
+    />
+  );
+});
+
+export default CityCanvas;
