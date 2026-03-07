@@ -3,7 +3,7 @@ import p5 from 'p5';
 import {
   TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
-  getPedestrians, getVehicles,
+  getPedestrians, getVehicles, SIZE_TIERS, getTierConfig,
 } from '../city/CityEngine';
 
 // ── Protocol Sprite Loader ──────────────────────────────────────────
@@ -429,29 +429,64 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         // ── Pedestrians (behind buildings for depth) ──
         const currentPedestrians = getPedestrians();
+        const currentScale = scaleRef.current;
         if (currentPedestrians && currentPedestrians.length > 0) {
           for (const ped of currentPedestrians) {
             const age = Date.now() - ped.spawnTime;
             const fadeIn = Math.min(age / 300, 1);
-            const cr = parseInt(ped.color.slice(1, 3), 16);
-            const cg = parseInt(ped.color.slice(3, 5), 16);
-            const cb = parseInt(ped.color.slice(5, 7), 16);
-
-            // Walking animation — bobbing effect
             const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
 
-            // Glow
-            p.fill(cr, cg, cb, 30 * fadeIn);
-            p.noStroke();
-            p.ellipse(ped.x, ped.y + bob - 1, ped.size * 4, ped.size * 2);
+            if (currentScale >= 0.8) {
+              // ── Street LOD: Detailed pedestrians (8-10px) ──
+              const pt = ped.pedType || { bodyColor: '#888888', headColor: '#fde68a', hasHat: false };
+              const cr = parseInt(pt.bodyColor.slice(1, 3), 16);
+              const cg = parseInt(pt.bodyColor.slice(3, 5), 16);
+              const cb = parseInt(pt.bodyColor.slice(5, 7), 16);
+              const hr = parseInt(pt.headColor.slice(1, 3), 16);
+              const hg = parseInt(pt.headColor.slice(3, 5), 16);
+              const hb = parseInt(pt.headColor.slice(5, 7), 16);
 
-            // Body
-            p.fill(cr, cg, cb, 200 * fadeIn);
-            p.rect(ped.x - ped.size / 2, ped.y + bob - ped.size, ped.size, ped.size);
+              const pedH = 10; // 10px tall at street level
+              const pedW = 4;
 
-            // Head
-            p.fill(255, 220, 180, 200 * fadeIn);
-            p.rect(ped.x - ped.size * 0.3, ped.y + bob - ped.size * 1.6, ped.size * 0.6, ped.size * 0.5);
+              // Shadow
+              p.fill(0, 0, 0, 40 * fadeIn);
+              p.noStroke();
+              p.ellipse(ped.x, ped.y + 2, pedW * 2, pedW);
+
+              // Legs (2-frame walk cycle)
+              const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
+              p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
+              p.rect(ped.x - 2 + walkPhase, ped.y + bob - 3, 1, 3);
+              p.rect(ped.x + 1 - walkPhase, ped.y + bob - 3, 1, 3);
+
+              // Body
+              p.fill(cr, cg, cb, 220 * fadeIn);
+              p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 3, pedW, pedH - 6);
+
+              // Head
+              p.fill(hr, hg, hb, 220 * fadeIn);
+              p.rect(ped.x - 1.5, ped.y + bob - pedH, 3, 3);
+
+              // Hat (if type has one)
+              if (pt.hasHat) {
+                p.fill(cr, cg, cb, 200 * fadeIn);
+                p.rect(ped.x - 2, ped.y + bob - pedH - 1, 4, 1);
+              }
+            } else {
+              // ── City LOD: Small dots (original style) ──
+              const ncr = parseInt(ped.color.slice(1, 3), 16);
+              const ncg = parseInt(ped.color.slice(3, 5), 16);
+              const ncb = parseInt(ped.color.slice(5, 7), 16);
+
+              p.fill(ncr, ncg, ncb, 30 * fadeIn);
+              p.noStroke();
+              p.ellipse(ped.x, ped.y + bob - 1, ped.size * 4, ped.size * 2);
+              p.fill(ncr, ncg, ncb, 200 * fadeIn);
+              p.rect(ped.x - ped.size / 2, ped.y + bob - ped.size, ped.size, ped.size);
+              p.fill(255, 220, 180, 200 * fadeIn);
+              p.rect(ped.x - ped.size * 0.3, ped.y + bob - ped.size * 1.6, ped.size * 0.6, ped.size * 0.5);
+            }
           }
         }
 
@@ -500,39 +535,39 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const ease = 1 - Math.pow(1 - t, 3);
 
             const bh = BUILDING_HEIGHTS[building.type] || 80;
+            const tierConfig = getTierConfig(building.sizeTier || 'medium');
+            const tierScale = tierConfig.spriteScale;
 
-            // ── Sponsor glow (extra large behind-building effect) ──
+            // ── Sponsor glow (scale with tier) ──
             if (building.isSponsor) {
+              const glowScale = tierScale;
               const sponsorPulse = 0.4 + Math.sin(fc * 0.04) * 0.3;
               p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 50);
               p.noStroke();
-              p.ellipse(pos.x, pos.y - bh * 0.4, TILE_W * 3, TILE_H * 5);
+              p.ellipse(pos.x, pos.y - bh * 0.4 * glowScale, TILE_W * 3 * glowScale, TILE_H * 5 * glowScale);
             }
 
-            // ── Activity pulse glow ──
+            // ── Activity pulse glow (scale with tier) ──
             if (building.activity > 0) {
               const pulseAlpha = building.activity * (0.5 + Math.sin(fc * 0.1) * 0.3);
               p.fill(building.tint[0], building.tint[1], building.tint[2], pulseAlpha * 70);
               p.noStroke();
-              p.ellipse(pos.x, pos.y - bh * 0.4, TILE_W * 1.6, TILE_H * 2.2);
+              p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, TILE_W * 1.6 * tierScale, TILE_H * 2.2 * tierScale);
             }
 
-            // ── Try protocol-specific sprite ──
+            // ── Render building (tier-scaled) ──
             const sprite = getSprite(building.sprite);
 
             p.push();
             if (sprite) {
-              const sw = sprite.width;
-              const sh = sprite.height;
+              const sw = sprite.width * tierScale;
+              const sh = sprite.height * tierScale;
               const drawH = sh * ease;
 
-              // Show sprites in their natural pixel art colors
-              // Only apply subtle day/night brightness adjustment
+              // Day/night tinting
               if (building.isSponsor) {
-                // Sponsors: full brightness warm glow
                 p.tint(255, 250, 240, 255);
               } else {
-                // Subtle day/night brightness (brighter during day)
                 const brightness = lerp(180, 255, dn.day);
                 p.tint(brightness, brightness + 3, brightness + 8, 255);
               }
@@ -540,8 +575,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               p.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - drawH, sw, drawH);
               p.noTint();
             } else {
-              // Procedural fallback
-              const buildH = bh * ease;
+              // Procedural fallback — also scale by tier
+              const buildH = bh * ease * tierScale;
               if (buildH > 1) {
                 drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul);
               }
@@ -562,20 +597,20 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               p.beginShape();
               p.vertex(pos.x - hw2, pos.y);
               p.vertex(pos.x, pos.y + hh2);
-              p.vertex(pos.x, pos.y + hh2 - bh);
-              p.vertex(pos.x - hw2, pos.y - bh);
+              p.vertex(pos.x, pos.y + hh2 - bh * tierScale);
+              p.vertex(pos.x - hw2, pos.y - bh * tierScale);
               p.endShape(p.CLOSE);
               p.beginShape();
               p.vertex(pos.x, pos.y + hh2);
               p.vertex(pos.x + hw2, pos.y);
-              p.vertex(pos.x + hw2, pos.y - bh);
-              p.vertex(pos.x, pos.y + hh2 - bh);
+              p.vertex(pos.x + hw2, pos.y - bh * tierScale);
+              p.vertex(pos.x, pos.y + hh2 - bh * tierScale);
               p.endShape(p.CLOSE);
             }
 
             // ── Protocol name label ──
             if (building.protocol && building.permanent) {
-              const labelY = pos.y - bh * ease - 8;
+              const labelY = pos.y - bh * ease * tierScale - 8;
               p.textAlign(p.CENTER, p.BOTTOM);
               p.textFont('monospace');
 

@@ -226,6 +226,15 @@ let buildings = [];
 let pedestrians = [];
 const MAX_PEDESTRIANS = 500;
 
+const PED_TYPES = [
+  { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false },
+  { id: 'hoodie',   bodyColor: '#7c3aed', headColor: '#fde68a', hasHat: true },
+  { id: 'hardhat',  bodyColor: '#f97316', headColor: '#fde68a', hasHat: true },
+  { id: 'casual',   bodyColor: '#06b6d4', headColor: '#fbbf24', hasHat: false },
+  { id: 'runner',   bodyColor: '#ef4444', headColor: '#fde68a', hasHat: false },
+  { id: 'tourist',  bodyColor: '#22c55e', headColor: '#fbbf24', hasHat: true },
+];
+
 // Vehicle system — cars moving on roads
 let vehicles = [];
 const MAX_VEHICLES = 120;
@@ -468,6 +477,8 @@ function updatePedestrians(txCount) {
       color,
       size: 2 + Math.random() * 2,
       spawnTime: Date.now(),
+      pedType: PED_TYPES[Math.floor(Math.random() * PED_TYPES.length)],
+      walkFrame: 0,
     });
   }
 
