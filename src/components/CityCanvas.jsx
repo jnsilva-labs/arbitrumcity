@@ -3,7 +3,7 @@ import p5 from 'p5';
 import {
   TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
-  getPedestrians, getVehicles, SIZE_TIERS, getTierConfig,
+  getPedestrians, getVehicles, SIZE_TIERS,
   NEIGHBORHOOD_STYLES,
 } from '../city/CityEngine';
 
@@ -42,13 +42,17 @@ function buildSpriteMap() {
   }
   // Neighborhood-specific building sprites (generated)
   const neighborhoods = ['defi', 'lending', 'derivatives', 'options', 'yield', 'bridge', 'gaming', 'infra', 'rwa', 'governance', 'staking', 'aggregator'];
-  const tierVariants = { tiny: 8, medium: 6, large: 4, skyscraper: 3 };
+  const tierVariants = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
   for (const nid of neighborhoods) {
     for (const [tier, count] of Object.entries(tierVariants)) {
       for (let v = 0; v < count; v++) {
         const key = `${nid}_${tier}_${v}`;
         map[key] = `/assets/buildings/iso_${key}.png`;
       }
+    }
+    // Mega tier reuses skyscraper sprites (rendered at 4x scale)
+    for (let v = 0; v < 4; v++) {
+      map[`${nid}_mega_${v}`] = `/assets/buildings/iso_${nid}_skyscraper_${v}.png`;
     }
   }
   // Environment sprites
@@ -242,167 +246,668 @@ function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul, neighborhoodId, bu
 }
 
 // ── Sponsor-Specific Visual Effects ─────────────────────────────────
-function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn) {
+function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
+  // LOD gating: skip expensive sponsor effects when zoomed out
+  if (zoomScale < 0.4) return;
   const protocol = building.protocol;
   const cx = pos.x;
   const cy = pos.y;
   const h = bh * tierScale;
 
   if (protocol === 'Alchemy') {
-    // Power plant — energy streams flowing outward
-    const streamCount = 6;
+    // Power plant — MASSIVE energy streams flowing outward + data pipeline
+    const scale = tierScale;
+
+    // ── Core reactor glow (pulsing blue orb) ──
+    const reactorY = cy - h * 0.5;
+    const reactorPulse = 0.7 + Math.sin(fc * 0.04) * 0.3;
+    // Outer energy field
+    p.fill(18, 170, 255, reactorPulse * 20);
+    p.noStroke();
+    p.ellipse(cx, reactorY, 60 * scale, 36 * scale);
+    // Inner core
+    p.fill(18, 170, 255, reactorPulse * 50);
+    p.ellipse(cx, reactorY, 30 * scale, 18 * scale);
+    // Bright center
+    p.fill(100, 200, 255, reactorPulse * 120);
+    p.ellipse(cx, reactorY, 8 * scale, 5 * scale);
+
+    // ── 8 energy streams radiating outward ──
+    const streamCount = 8;
     for (let i = 0; i < streamCount; i++) {
       const angle = (fc * 0.02 + i * Math.PI * 2 / streamCount) % (Math.PI * 2);
-      const dist = 20 + Math.sin(fc * 0.05 + i) * 10;
-      const sx = cx + Math.cos(angle) * dist;
-      const sy = cy - h * 0.5 + Math.sin(angle) * dist * 0.5;
-      // Energy particle
+      const maxDist = (25 + Math.sin(fc * 0.05 + i) * 10) * scale;
+
+      // Stream line (energy flowing out from core)
+      const endX = cx + Math.cos(angle) * maxDist;
+      const endY = reactorY + Math.sin(angle) * maxDist * 0.5;
+      p.stroke(18, 170, 255, 60);
+      p.strokeWeight(1);
+      p.line(cx, reactorY, endX, endY);
+      p.noStroke();
+
+      // Energy particle at stream end
       const alpha = 150 + Math.sin(fc * 0.1 + i * 2) * 80;
       p.fill(18, 170, 255, alpha);
+      p.ellipse(endX, endY, 3 * scale, 3 * scale);
+
+      // Trailing pulse traveling along stream
+      const pulseT = (fc * 0.03 + i * 0.4) % 1;
+      const px = cx + (endX - cx) * pulseT;
+      const py = reactorY + (endY - reactorY) * pulseT;
+      p.fill(100, 220, 255, alpha * (1 - pulseT));
+      p.ellipse(px, py, 2, 2);
+    }
+
+    // ── API call counter display ──
+    const counterY = cy - h * 0.8;
+    const rpcPerSec = 1000 + Math.floor(Math.sin(fc * 0.02) * 200);
+    p.fill(0, 10, 30, 200);
+    p.noStroke();
+    p.rect(cx - 18 * scale, counterY - 4 * scale, 36 * scale, 8 * scale, 1);
+    p.fill(18, 170, 255, 200);
+    p.textFont('monospace');
+    p.textSize(Math.max(4, 3.5 * scale));
+    p.textAlign(p.CENTER, p.CENTER);
+    p.text(`${rpcPerSec} RPC/s`, cx, counterY);
+
+    // ── Orbiting data nodes ──
+    for (let i = 0; i < 4; i++) {
+      const orbitAngle = fc * 0.025 + i * Math.PI / 2;
+      const orbitR = 18 * scale;
+      const ox = cx + Math.cos(orbitAngle) * orbitR;
+      const oy = reactorY + Math.sin(orbitAngle) * orbitR * 0.5;
+      p.fill(18, 170, 255, 180);
       p.noStroke();
-      p.ellipse(sx, sy, 3, 3);
-      // Trail
-      const tx = cx + Math.cos(angle) * (dist - 8);
-      const ty = cy - h * 0.5 + Math.sin(angle) * (dist - 8) * 0.5;
-      p.stroke(18, 170, 255, alpha * 0.4);
-      p.strokeWeight(1);
-      p.line(cx, cy - h * 0.5, tx, ty);
+      p.rect(ox - 1.5, oy - 1.5, 3, 3); // Square data blocks
+      // Connect to core
+      p.stroke(18, 170, 255, 40);
+      p.strokeWeight(0.5);
+      p.line(cx, reactorY, ox, oy);
       p.noStroke();
     }
-    // Central glow
-    p.fill(18, 170, 255, 30 + Math.sin(fc * 0.03) * 15);
-    p.ellipse(cx, cy - h * 0.5, 50, 30);
   }
 
   else if (protocol === 'Dune') {
-    // Observatory — rotating dish + analytics rings
-    const dishAngle = fc * 0.03;
-    const dishLen = 12;
+    // Observatory — FULL analytics dashboard + rotating satellite dish + data rings
+    const scale = tierScale;
+
+    // ── Rotating satellite dish on roof ──
     const dishCx = cx;
-    const dishCy = cy - h - 5;
-    // Rotating dish line
-    p.stroke(255, 140, 50, 200);
+    const dishCy = cy - h - 5 * scale;
+    const dishAngle = fc * 0.03;
+    const dishLen = 14 * scale;
+    // Dish arm
+    p.stroke(255, 140, 50, 220);
     p.strokeWeight(2);
     p.line(dishCx, dishCy, dishCx + Math.cos(dishAngle) * dishLen, dishCy + Math.sin(dishAngle) * dishLen * 0.5);
     p.noStroke();
-    // Signal pulse rings
-    for (let r = 0; r < 3; r++) {
-      const ringR = ((fc * 0.5 + r * 20) % 60);
-      const ringAlpha = Math.max(0, 120 - ringR * 2);
+    // Dish tip glow
+    const tipX = dishCx + Math.cos(dishAngle) * dishLen;
+    const tipY = dishCy + Math.sin(dishAngle) * dishLen * 0.5;
+    p.fill(255, 180, 80, 200);
+    p.ellipse(tipX, tipY, 3, 3);
+
+    // ── Signal pulse rings emanating from dish ──
+    for (let r = 0; r < 4; r++) {
+      const ringR = ((fc * 0.5 + r * 18) % 70) * scale;
+      const ringAlpha = Math.max(0, 130 - ringR * 2);
       p.noFill();
       p.stroke(255, 140, 50, ringAlpha);
       p.strokeWeight(1);
       p.ellipse(dishCx, dishCy, ringR * 2, ringR);
       p.noStroke();
     }
-    // Analytics billboard glow
-    p.fill(255, 140, 50, 40 + Math.sin(fc * 0.04) * 20);
+
+    // ── Analytics dashboard panel ──
+    const panelW = 44 * scale;
+    const panelH = 16 * scale;
+    const panelY = cy - h * 0.55;
+    // Panel background
+    p.fill(10, 5, 0, 220);
+    p.stroke(255, 140, 50, 60);
+    p.strokeWeight(1);
+    p.rect(cx - panelW / 2, panelY - panelH / 2, panelW, panelH, 1);
     p.noStroke();
-    p.rect(cx - 15, cy - h * 0.6, 30, 8);
+
+    // Mini bar chart (5 bars showing "query results")
+    const chartX = cx - panelW / 2 + 3 * scale;
+    const chartBottom = panelY + panelH / 2 - 2 * scale;
+    for (let i = 0; i < 5; i++) {
+      const barH = (3 + Math.abs(Math.sin(fc * 0.04 + i * 1.3)) * 8) * scale;
+      const barW = 3 * scale;
+      const bx = chartX + i * (barW + 1.5 * scale);
+      p.fill(255, 140 + i * 15, 50, 200);
+      p.rect(bx, chartBottom - barH, barW, barH);
+    }
+
+    // "QUERIES" label
+    p.fill(255, 140, 50, 180);
+    p.textFont('monospace');
+    p.textSize(Math.max(3, 2.5 * scale));
+    p.textAlign(p.LEFT, p.TOP);
+    p.text('QUERIES', cx - panelW / 2 + 2, panelY - panelH / 2 + 1);
+
+    // Query count
+    const queries = 42000 + Math.floor(Math.sin(fc * 0.015) * 5000);
+    p.textAlign(p.RIGHT, p.TOP);
+    p.text(`${(queries / 1000).toFixed(0)}K`, cx + panelW / 2 - 2, panelY - panelH / 2 + 1);
+    p.textAlign(p.CENTER, p.CENTER); // Reset
+
+    // ── Data stream lines flowing into building ──
+    for (let i = 0; i < 3; i++) {
+      const streamPhase = (fc * 0.02 + i * 2.1) % 1;
+      const startX = cx + (i - 1) * 30 * scale;
+      const startY = cy - h * 1.2 - 10;
+      const endX = cx;
+      const endY = cy - h * 0.7;
+      const sx = startX + (endX - startX) * streamPhase;
+      const sy = startY + (endY - startY) * streamPhase;
+      p.fill(255, 140, 50, 160 * (1 - streamPhase));
+      p.noStroke();
+      p.ellipse(sx, sy, 2, 2);
+      // Faint line
+      p.stroke(255, 140, 50, 20);
+      p.strokeWeight(0.5);
+      p.line(startX, startY, endX, endY);
+      p.noStroke();
+    }
+
+    // ── Ambient orange glow ──
+    p.fill(255, 140, 50, 15 + Math.sin(fc * 0.03) * 8);
+    p.noStroke();
+    p.ellipse(cx, cy - h * 0.4, 50 * scale, 30 * scale);
   }
 
   else if (protocol === 'LayerZero') {
-    // Bridge — animated beams toward city edges
-    const beamAlpha = 100 + Math.sin(fc * 0.06) * 60;
-    const beamProgress = (fc * 0.01) % 1;
-    // Beam left (toward city border)
-    p.stroke(255, 255, 255, beamAlpha);
+    // Cross-chain bridge — MULTI-BEAM portal with chain destinations
+    const scale = tierScale;
+    const hubY = cy - h * 0.4;
+
+    // ── Central portal ring (spinning) ──
+    const portalPulse = 0.6 + Math.sin(fc * 0.04) * 0.4;
+    p.noFill();
+    p.stroke(255, 255, 255, portalPulse * 120);
     p.strokeWeight(2);
-    const beamLen = 80;
-    const leftEndX = cx - beamLen;
-    const leftEndY = cy - h * 0.3 + beamLen * 0.5;
-    p.line(cx, cy - h * 0.4, leftEndX, leftEndY);
-    // Traveling pulse on beam
-    const pulseX = cx + (leftEndX - cx) * beamProgress;
-    const pulseY = (cy - h * 0.4) + (leftEndY - (cy - h * 0.4)) * beamProgress;
+    p.ellipse(cx, hubY, 16 * scale, 10 * scale);
+    p.stroke(200, 220, 255, portalPulse * 60);
+    p.strokeWeight(1);
+    p.ellipse(cx, hubY, 24 * scale, 14 * scale);
     p.noStroke();
-    p.fill(255, 255, 255, 200);
-    p.ellipse(pulseX, pulseY, 4, 4);
-    // Beam right
-    p.stroke(255, 255, 255, beamAlpha);
-    p.strokeWeight(2);
-    const rightEndX = cx + beamLen;
-    const rightEndY = cy - h * 0.3 + beamLen * 0.5;
-    p.line(cx, cy - h * 0.4, rightEndX, rightEndY);
-    const pulse2X = cx + (rightEndX - cx) * ((beamProgress + 0.5) % 1);
-    const pulse2Y = (cy - h * 0.4) + (rightEndY - (cy - h * 0.4)) * ((beamProgress + 0.5) % 1);
+    // Portal center glow
+    p.fill(200, 220, 255, portalPulse * 80);
+    p.ellipse(cx, hubY, 8 * scale, 5 * scale);
+    p.fill(255, 255, 255, portalPulse * 150);
+    p.ellipse(cx, hubY, 3 * scale, 2 * scale);
+
+    // ── 4 cross-chain beams radiating to different "chains" ──
+    const beamTargets = [
+      { dx: -80, dy: 40, color: [0, 100, 255], label: 'ETH' },    // Ethereum (left)
+      { dx: 80, dy: 40, color: [255, 100, 50], label: 'BASE' },    // Base (right)
+      { dx: -50, dy: -30, color: [130, 71, 229], label: 'POLY' },  // Polygon (upper-left)
+      { dx: 50, dy: -30, color: [255, 0, 100], label: 'OP' },      // Optimism (upper-right)
+    ];
+
+    for (let i = 0; i < beamTargets.length; i++) {
+      const target = beamTargets[i];
+      const endX = cx + target.dx * scale;
+      const endY = hubY + target.dy * scale;
+
+      // Beam line
+      const beamAlpha = 60 + Math.sin(fc * 0.05 + i * 1.5) * 30;
+      p.stroke(target.color[0], target.color[1], target.color[2], beamAlpha);
+      p.strokeWeight(1.5);
+      p.line(cx, hubY, endX, endY);
+      p.noStroke();
+
+      // Traveling message packet
+      const packetT = (fc * 0.012 + i * 0.25) % 1;
+      const px = cx + (endX - cx) * packetT;
+      const py = hubY + (endY - hubY) * packetT;
+      p.fill(target.color[0], target.color[1], target.color[2], 220 * (1 - packetT * 0.5));
+      p.ellipse(px, py, 4, 4);
+      // Packet trail
+      const trailT = Math.max(0, packetT - 0.08);
+      const tx = cx + (endX - cx) * trailT;
+      const ty = hubY + (endY - hubY) * trailT;
+      p.fill(target.color[0], target.color[1], target.color[2], 100 * (1 - trailT * 0.5));
+      p.ellipse(tx, ty, 2, 2);
+
+      // Return packet (opposite direction)
+      const retT = (fc * 0.012 + i * 0.25 + 0.5) % 1;
+      const rx = endX + (cx - endX) * retT;
+      const ry = endY + (hubY - endY) * retT;
+      p.fill(255, 255, 255, 150 * (1 - retT * 0.5));
+      p.ellipse(rx, ry, 3, 3);
+
+      // Destination label
+      if (scale > 0.8) {
+        p.fill(target.color[0], target.color[1], target.color[2], 140);
+        p.textFont('monospace');
+        p.textSize(Math.max(3, 3 * scale));
+        p.textAlign(p.CENTER, p.CENTER);
+        p.text(target.label, endX, endY + 6 * scale);
+      }
+    }
+    p.textAlign(p.CENTER, p.CENTER); // Reset
+
+    // ── "BRIDGE" label above portal ──
+    p.fill(255, 255, 255, 160);
+    p.textFont('monospace');
+    p.textSize(Math.max(3, 3 * scale));
+    p.textAlign(p.CENTER, p.CENTER);
+    p.text('BRIDGE', cx, hubY - 10 * scale);
+
+    // ── Ambient white glow ──
+    p.fill(200, 220, 255, 12 + Math.sin(fc * 0.03) * 6);
     p.noStroke();
-    p.fill(255, 255, 255, 200);
-    p.ellipse(pulse2X, pulse2Y, 4, 4);
-    p.noStroke();
+    p.ellipse(cx, hubY, 60 * scale, 35 * scale);
   }
 
   else if (protocol === 'GMX') {
-    // Trading floor — LED ticker scrolling
-    const tickerY = cy - h * 0.35;
-    const tickerW = 40;
-    // Ticker background
-    p.fill(0, 0, 20, 180);
+    // Trading floor — MASSIVE LED ticker display + price charts
+    const scale = tierScale;
+    const tickerY = cy - h * 0.4;
+    const tickerW = 50 * scale;
+    const tickerH = 10 * scale;
+
+    // Large ticker screen background
+    p.fill(0, 0, 15, 220);
+    p.stroke(46, 66, 248, 80);
+    p.strokeWeight(1);
+    p.rect(cx - tickerW / 2, tickerY - tickerH / 2, tickerW, tickerH, 1);
     p.noStroke();
-    p.rect(cx - tickerW / 2, tickerY, tickerW, 6);
-    // Scrolling colored dots (simulating price data)
-    for (let i = 0; i < 10; i++) {
-      const dotX = ((fc * 0.5 + i * 4) % tickerW) + cx - tickerW / 2;
+
+    // Scrolling price bar (green/red segments)
+    for (let i = 0; i < 20; i++) {
+      const dotX = ((fc * 0.6 + i * tickerW / 20) % tickerW) + cx - tickerW / 2;
       const isGreen = Math.sin(fc * 0.02 + i * 1.5) > 0;
-      p.fill(isGreen ? 46 : 255, isGreen ? 230 : 50, isGreen ? 100 : 50, 200);
-      p.rect(dotX, tickerY + 1, 2, 4);
+      p.fill(isGreen ? 46 : 255, isGreen ? 230 : 50, isGreen ? 100 : 50, 220);
+      p.rect(dotX, tickerY - tickerH / 2 + 1, Math.max(1.5, 2 * scale), tickerH - 2);
     }
-    // Trade flash
-    if (Math.sin(fc * 0.08) > 0.9) {
-      p.fill(46, 66, 248, 60);
-      p.ellipse(cx, cy - h * 0.4, 30, 20);
+
+    // Price chart sparkline below ticker
+    const chartY = tickerY + tickerH / 2 + 2;
+    const chartH = 8 * scale;
+    p.fill(0, 0, 15, 180);
+    p.noStroke();
+    p.rect(cx - tickerW / 2, chartY, tickerW, chartH);
+
+    // Draw sparkline
+    p.stroke(46, 230, 100, 180);
+    p.strokeWeight(0.8);
+    p.noFill();
+    p.beginShape();
+    for (let i = 0; i < 20; i++) {
+      const x = cx - tickerW / 2 + (i / 19) * tickerW;
+      const val = Math.sin(fc * 0.01 + i * 0.5) * 0.3 + Math.sin(i * 0.8) * 0.4 + 0.5;
+      const y = chartY + chartH * (1 - val);
+      p.vertex(x, y);
+    }
+    p.endShape();
+    p.noStroke();
+
+    // "ETH/USD" label on ticker
+    p.fill(46, 230, 100, 200);
+    p.textFont('monospace');
+    p.textSize(Math.max(4, 3 * scale));
+    p.textAlign(p.LEFT, p.TOP);
+    p.text('ETH/USD', cx - tickerW / 2 + 2, tickerY - tickerH / 2 + 1);
+
+    // Simulated price
+    const price = 3200 + Math.sin(fc * 0.008) * 150;
+    const priceUp = Math.sin(fc * 0.008 + 0.1) > Math.sin(fc * 0.008);
+    p.fill(priceUp ? 46 : 255, priceUp ? 230 : 50, priceUp ? 100 : 50, 230);
+    p.textAlign(p.RIGHT, p.TOP);
+    p.text(`$${price.toFixed(0)}`, cx + tickerW / 2 - 2, tickerY - tickerH / 2 + 1);
+    p.textAlign(p.CENTER, p.CENTER); // Reset
+
+    // Trade flash burst
+    if (Math.sin(fc * 0.08) > 0.92) {
+      p.fill(46, 66, 248, 70);
+      p.noStroke();
+      p.ellipse(cx, cy - h * 0.4, 40 * scale, 25 * scale);
+    }
+
+    // Volume bars at building base
+    const volY = cy + 4;
+    for (let i = 0; i < 8; i++) {
+      const barH = 2 + Math.abs(Math.sin(fc * 0.05 + i * 0.8)) * 6 * scale;
+      const isUp = Math.sin(fc * 0.03 + i * 1.2) > 0;
+      p.fill(isUp ? 46 : 255, isUp ? 200 : 50, isUp ? 80 : 50, 150);
+      p.rect(cx - 16 * scale + i * 4 * scale, volY - barH, 2 * scale, barH);
     }
   }
 
   else if (protocol === 'Robinhood Chain') {
-    // Stock exchange — crowd of tiny dots around building
-    const crowdCount = 12;
+    // Stock exchange — ticker board + bustling crowd
+    const scale = tierScale;
+
+    // ── Bustling crowd (proportional to tier) ──
+    const crowdCount = Math.floor(16 * scale);
     for (let i = 0; i < crowdCount; i++) {
-      const angle = (i / crowdCount) * Math.PI * 2 + fc * 0.005;
-      const dist = 15 + Math.sin(fc * 0.03 + i * 0.8) * 5;
+      const angle = (i / crowdCount) * Math.PI * 2 + fc * 0.004;
+      const dist = (12 + Math.sin(fc * 0.025 + i * 0.7) * 6) * scale;
       const px = cx + Math.cos(angle) * dist;
-      const py = cy + Math.sin(angle) * dist * 0.5 - 3;
+      const py = cy + Math.sin(angle) * dist * 0.5 - 2;
       const alpha = 150 + Math.sin(fc * 0.08 + i) * 50;
       p.fill(0, 200, 80, alpha);
       p.noStroke();
-      p.rect(px - 1, py - 2, 2, 3);  // Tiny person
+      p.rect(px - 1, py - 2, 2, 3);
       p.fill(255, 220, 180, alpha);
-      p.rect(px - 0.5, py - 3, 1, 1);  // Head
+      p.rect(px - 0.5, py - 3, 1, 1);
     }
-    // Upward green arrow pulse
-    if (Math.sin(fc * 0.05) > 0) {
-      const arrowY = cy - h - 10 - (fc % 30) * 0.3;
-      p.fill(0, 200, 80, 150 - (fc % 30) * 5);
-      p.triangle(cx, arrowY, cx - 3, arrowY + 5, cx + 3, arrowY + 5);
+
+    // ── Stock ticker board on building face ──
+    const boardY = cy - h * 0.55;
+    const boardW = 40 * scale;
+    const boardH = 14 * scale;
+
+    // Board background
+    p.fill(0, 5, 10, 220);
+    p.stroke(0, 200, 80, 60);
+    p.strokeWeight(1);
+    p.rect(cx - boardW / 2, boardY - boardH / 2, boardW, boardH, 1);
+    p.noStroke();
+
+    // Scrolling stock ticker items
+    const tickers = ['ARB', 'ETH', 'GMX', 'BTC', 'USDC', 'LINK'];
+    const tickerSpeed = fc * 0.4;
+    const itemW = 20 * scale;
+    for (let i = 0; i < tickers.length; i++) {
+      const rawX = (tickerSpeed + i * itemW) % (tickers.length * itemW);
+      const tx = cx - boardW / 2 + rawX;
+      if (tx > cx - boardW / 2 - 5 && tx < cx + boardW / 2 + 5) {
+        const isUp = Math.sin(fc * 0.01 + i * 2.1) > 0;
+        const clr = isUp ? [0, 200, 80] : [255, 50, 50];
+
+        // Ticker symbol
+        p.fill(clr[0], clr[1], clr[2], 200);
+        p.textFont('monospace');
+        p.textSize(Math.max(3, 3 * scale));
+        p.textAlign(p.LEFT, p.TOP);
+        p.text(tickers[i], tx, boardY - boardH / 2 + 1);
+
+        // Arrow
+        const arrowY2 = boardY - boardH / 2 + 5 * scale;
+        p.fill(clr[0], clr[1], clr[2], 180);
+        if (isUp) {
+          p.triangle(tx + 2, arrowY2, tx, arrowY2 + 3, tx + 4, arrowY2 + 3);
+        } else {
+          p.triangle(tx, arrowY2, tx + 4, arrowY2, tx + 2, arrowY2 + 3);
+        }
+      }
     }
+    p.textAlign(p.CENTER, p.CENTER); // Reset
+
+    // ── Green upward arrow pulses (multiple) ──
+    for (let a = 0; a < 3; a++) {
+      const phase = (fc * 0.03 + a * 2.1) % (Math.PI * 2);
+      if (Math.sin(phase) > 0.3) {
+        const arrowY = cy - h - 8 - ((fc + a * 20) % 40) * 0.3;
+        const arrowAlpha = 180 - ((fc + a * 20) % 40) * 4;
+        const arrowX = cx + (a - 1) * 8 * scale;
+        p.fill(0, 200, 80, Math.max(0, arrowAlpha));
+        p.noStroke();
+        p.triangle(arrowX, arrowY, arrowX - 3, arrowY + 5, arrowX + 3, arrowY + 5);
+      }
+    }
+
+    // ── Ambient green glow ──
+    p.fill(0, 200, 80, 15 + Math.sin(fc * 0.03) * 10);
+    p.noStroke();
+    p.ellipse(cx, cy - h * 0.3, 50 * scale, 30 * scale);
   }
 
   else if (protocol === 'Fhenix') {
-    // Encrypted fortress — shield dome
+    // Encrypted fortress — MASSIVE shield dome + matrix rain + FHE indicators
+    const scale = tierScale;
+    const shieldCenterY = cy - h * 0.3;
+
+    // ── Multi-layer shield dome ──
     const shieldPulse = Math.sin(fc * 0.04) * 0.3 + 0.7;
-    const shieldR = 25 * tierScale;
-    // Shield dome (upper half ellipse)
+    const shieldR = 30 * scale;
+
+    // Outer shield (faint)
     p.noFill();
-    p.stroke(148, 0, 211, shieldPulse * 80);
+    p.stroke(148, 0, 211, shieldPulse * 40);
+    p.strokeWeight(1);
+    p.arc(cx, shieldCenterY, shieldR * 2.4, shieldR * 1.8, Math.PI, 0);
+    // Main shield dome
+    p.stroke(148, 0, 211, shieldPulse * 90);
     p.strokeWeight(2);
-    p.arc(cx, cy - h * 0.3, shieldR * 2, shieldR * 1.5, Math.PI, 0);
-    // Shimmer particles on dome surface
-    for (let i = 0; i < 5; i++) {
-      const shimAngle = (fc * 0.03 + i * 1.2) % Math.PI;
-      const shimX = cx + Math.cos(shimAngle) * shieldR;
-      const shimY = cy - h * 0.3 - Math.sin(shimAngle) * shieldR * 0.75;
-      p.noStroke();
-      p.fill(200, 100, 255, 150 + Math.sin(fc * 0.1 + i * 2) * 80);
-      p.ellipse(shimX, shimY, 2, 2);
-    }
-    // Encryption hex pattern overlay
-    p.stroke(148, 0, 211, 30);
-    p.strokeWeight(0.5);
-    for (let row = 0; row < 3; row++) {
-      const hy = cy - h * 0.5 + row * 8;
-      p.line(cx - 10, hy, cx + 10, hy);
-    }
+    p.arc(cx, shieldCenterY, shieldR * 2, shieldR * 1.5, Math.PI, 0);
+    // Inner shield (bright)
+    p.stroke(200, 100, 255, shieldPulse * 60);
+    p.strokeWeight(1);
+    p.arc(cx, shieldCenterY, shieldR * 1.4, shieldR * 1.0, Math.PI, 0);
     p.noStroke();
+
+    // ── Shield surface shimmer particles (more, brighter) ──
+    for (let i = 0; i < 8; i++) {
+      const shimAngle = (fc * 0.03 + i * 0.8) % Math.PI;
+      const shimR = shieldR * (0.9 + Math.sin(i * 2.3) * 0.1);
+      const shimX = cx + Math.cos(shimAngle) * shimR;
+      const shimY = shieldCenterY - Math.sin(shimAngle) * shimR * 0.75;
+      const shimAlpha = 150 + Math.sin(fc * 0.1 + i * 2) * 80;
+      p.fill(200, 100, 255, shimAlpha);
+      p.noStroke();
+      p.ellipse(shimX, shimY, 2.5, 2.5);
+      // Shimmer glow
+      p.fill(200, 100, 255, shimAlpha * 0.3);
+      p.ellipse(shimX, shimY, 6, 4);
+    }
+
+    // ── Matrix-style encrypted data rain ──
+    const hexChars = '0123456789ABCDEF';
+    p.textFont('monospace');
+    p.textSize(Math.max(3, 3 * scale));
+    for (let col = 0; col < 6; col++) {
+      const colX = cx - 12 * scale + col * 5 * scale;
+      const dropY = ((fc * 0.8 + col * 17) % (h * 0.6));
+      const charIdx = (fc + col * 7) % hexChars.length;
+      const fadeAlpha = 180 - dropY * 0.5;
+      if (fadeAlpha > 20) {
+        p.fill(148, 0, 211, fadeAlpha);
+        p.textAlign(p.CENTER, p.CENTER);
+        p.text(hexChars[Math.floor(charIdx)], colX, cy - h + dropY);
+        // Trail chars above
+        for (let t = 1; t < 3; t++) {
+          const tAlpha = fadeAlpha * (1 - t * 0.35);
+          if (tAlpha > 10) {
+            const tCharIdx = (fc + col * 7 + t * 3) % hexChars.length;
+            p.fill(148, 0, 211, tAlpha);
+            p.text(hexChars[Math.floor(tCharIdx)], colX, cy - h + dropY - t * 5 * scale);
+          }
+        }
+      }
+    }
+
+    // ── "FHE ENCRYPTED" status panel ──
+    const panelY = cy - h * 0.75;
+    const panelW = 36 * scale;
+    const panelH = 7 * scale;
+    p.fill(20, 0, 40, 200);
+    p.stroke(148, 0, 211, 80);
+    p.strokeWeight(1);
+    p.rect(cx - panelW / 2, panelY - panelH / 2, panelW, panelH, 1);
+    p.noStroke();
+
+    // Lock icon (simple)
+    const lockX = cx - panelW / 2 + 4 * scale;
+    const lockY = panelY;
+    p.fill(148, 0, 211, 200);
+    p.rect(lockX - 1.5, lockY - 1, 3, 3);
+    p.noFill();
+    p.stroke(148, 0, 211, 200);
+    p.strokeWeight(0.8);
+    p.arc(lockX, lockY - 1.5, 3, 3, Math.PI, 0);
+    p.noStroke();
+
+    // Text
+    p.fill(200, 100, 255, 200);
+    p.textFont('monospace');
+    p.textSize(Math.max(3, 2.5 * scale));
+    p.textAlign(p.LEFT, p.CENTER);
+    p.text('FHE ACTIVE', lockX + 4, panelY);
+    p.textAlign(p.CENTER, p.CENTER); // Reset
+
+    // ── Encryption pulse ring (expanding from base) ──
+    const encRingT = (fc * 0.02) % 1;
+    const encRingR = encRingT * 40 * scale;
+    const encRingAlpha = (1 - encRingT) * 100;
+    p.noFill();
+    p.stroke(148, 0, 211, encRingAlpha);
+    p.strokeWeight(1.5);
+    p.ellipse(cx, cy, encRingR * 2, encRingR);
+    p.noStroke();
+
+    // ── Ambient purple glow ──
+    p.fill(148, 0, 211, 15 + Math.sin(fc * 0.035) * 8);
+    p.noStroke();
+    p.ellipse(cx, shieldCenterY, 55 * scale, 35 * scale);
+  }
+}
+
+// ── Data-Driven Building Effects ────────────────────────────────────
+// Visual effects driven by real blockchain activity data
+function drawDataEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
+  // LOD gating: skip data effects when zoomed out far
+  if (zoomScale < 0.35) return;
+  const activity = building.activity || 0;
+  const tier = building.sizeTier || 'medium';
+  const isProtocol = !!building.protocol;
+
+  // ── 1. Rooftop beacon lights (skyscraper / mega / large) ──
+  if (tier === 'mega' || tier === 'skyscraper' || tier === 'large') {
+    const roofY = pos.y - bh * tierScale - 4;
+    const beaconRate = tier === 'mega' ? 0.06 : tier === 'skyscraper' ? 0.05 : 0.04;
+    const beaconOn = Math.sin(fc * beaconRate + building.gridX * 2.3) > 0.3;
+    if (beaconOn) {
+      // Red aviation warning light
+      const beaconAlpha = 180 + Math.sin(fc * beaconRate * 2) * 75;
+      p.fill(255, 30, 30, beaconAlpha);
+      p.noStroke();
+      p.ellipse(pos.x, roofY, 3, 3);
+      // Glow halo at night
+      if (dn.night > 0.2) {
+        p.fill(255, 30, 30, dn.night * 40);
+        p.ellipse(pos.x, roofY, 10, 8);
+      }
+    }
+    // Secondary beacon for mega buildings
+    if (tier === 'mega') {
+      const b2On = Math.sin(fc * 0.04 + building.gridY * 1.7 + 1.5) > 0.2;
+      if (b2On) {
+        p.fill(255, 255, 255, 120 + Math.sin(fc * 0.08) * 60);
+        p.noStroke();
+        p.ellipse(pos.x + 5, roofY + 6, 2, 2);
+        p.ellipse(pos.x - 5, roofY + 6, 2, 2);
+      }
+    }
+  }
+
+  // ── 2. Upward light beams (high-activity protocol buildings) ──
+  if (activity > 0.4 && isProtocol) {
+    const beamAlpha = (activity - 0.4) * 0.8; // 0→0.48
+    const beamHeight = 30 + activity * 50 * tierScale;
+    const beamWobble = Math.sin(fc * 0.03 + building.gridX) * 2;
+    const roofY = pos.y - bh * tierScale;
+
+    // Central light beam
+    const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
+    p.noStroke();
+    // Beam body (gradient upward)
+    for (let i = 0; i < 6; i++) {
+      const frac = i / 6;
+      const w = (4 + tierScale * 3) * (1 - frac * 0.6);
+      const a = beamAlpha * (1 - frac) * 50 * (0.7 + dn.night * 0.3);
+      p.fill(tr, tg, tb, a);
+      const yOff = roofY - frac * beamHeight;
+      p.rect(pos.x - w / 2 + beamWobble * frac, yOff - beamHeight / 6, w, beamHeight / 6);
+    }
+  }
+
+  // ── 3. Activity LED bar (protocol buildings) ──
+  if (isProtocol && activity > 0.05) {
+    const barW = 16 * tierScale;
+    const barH = 2;
+    const barY = pos.y + TILE_H / 2 + 2;
+
+    // Background
+    p.fill(10, 10, 20, 150);
+    p.noStroke();
+    p.rect(pos.x - barW / 2, barY, barW, barH);
+
+    // Fill based on activity level
+    const fillW = barW * activity;
+    // Color: green→yellow→red based on activity
+    let barR, barG;
+    if (activity < 0.5) {
+      barR = activity * 2 * 255;
+      barG = 200;
+    } else {
+      barR = 255;
+      barG = 200 * (1 - (activity - 0.5) * 2);
+    }
+    p.fill(barR, barG, 40, 200 + Math.sin(fc * 0.1) * 30);
+    p.rect(pos.x - barW / 2, barY, fillW, barH);
+  }
+
+  // ── 4. Window flicker animation (procedural buildings at night) ──
+  // This is handled inside drawIsoBox but we add external window glow for sprite buildings
+  if (activity > 0.2 && dn.night > 0.3) {
+    const windowCount = tier === 'mega' ? 8 : tier === 'skyscraper' ? 6 : tier === 'large' ? 4 : 2;
+    const buildH = bh * tierScale;
+    p.noStroke();
+    for (let i = 0; i < windowCount; i++) {
+      const wx = pos.x + (Math.sin(i * 3.7 + building.gridX) * TILE_W * 0.25);
+      const wy = pos.y - buildH * 0.2 - (i / windowCount) * buildH * 0.6;
+      const flicker = Math.sin(fc * 0.08 + i * 2.1 + building.gridY * 0.5) > 0 ? 1 : 0.3;
+      const wAlpha = activity * dn.night * flicker * 120;
+      // Warm window light
+      p.fill(255, 220, 140, wAlpha);
+      p.rect(wx - 1, wy - 1, 2, 2);
+      // Window glow
+      if (flicker > 0.5) {
+        p.fill(255, 220, 140, wAlpha * 0.3);
+        p.ellipse(wx, wy, 6, 4);
+      }
+    }
+  }
+
+  // ── 5. Neon edge glow (gaming / aggregator neighborhoods) ──
+  if ((building.sector === 'gaming' || building.sector === 'aggregator') && dn.night > 0.2) {
+    const neonPulse = 0.5 + Math.sin(fc * 0.06 + building.gridX * 1.3) * 0.5;
+    const neonAlpha = dn.night * neonPulse * 60 * (0.5 + activity);
+    const neonColor = building.sector === 'gaming'
+      ? [255, 0, 200]  // Hot pink for gaming
+      : [255, 100, 50]; // Orange for aggregator
+    p.stroke(neonColor[0], neonColor[1], neonColor[2], neonAlpha);
+    p.strokeWeight(1.5);
+    p.noFill();
+    const bw = TILE_W * 0.35 * tierScale;
+    const buildH = bh * tierScale * 0.8;
+    // Left edge
+    p.line(pos.x - bw, pos.y, pos.x - bw, pos.y - buildH);
+    // Right edge
+    p.line(pos.x + bw, pos.y, pos.x + bw, pos.y - buildH);
+    p.noStroke();
+  }
+
+  // ── 6. TX burst particles (when activity spikes) ──
+  if (activity > 0.7) {
+    const burstCount = Math.floor((activity - 0.7) * 10);
+    for (let i = 0; i < burstCount; i++) {
+      const angle = (fc * 0.02 + i * (Math.PI * 2 / burstCount)) % (Math.PI * 2);
+      const dist = 8 + Math.sin(fc * 0.05 + i * 1.5) * 4;
+      const bx = pos.x + Math.cos(angle) * dist * tierScale;
+      const by = pos.y - bh * tierScale * 0.5 + Math.sin(angle) * dist * 0.5 * tierScale;
+      const sparkAlpha = 100 + Math.sin(fc * 0.15 + i * 3) * 80;
+      p.fill(building.tint[0], building.tint[1], building.tint[2], sparkAlpha);
+      p.noStroke();
+      p.rect(bx, by, 1.5, 1.5);
+    }
   }
 }
 
@@ -505,6 +1010,10 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const dragRef = useRef({
     active: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0,
   });
+  // Camera animation target for smooth flyTo transitions
+  const cameraTargetRef = useRef(null);
+  // Auto-tour state
+  const autoTourRef = useRef({ active: false, index: 0, lastSwitch: 0, paused: false });
 
   // Ref bridge — sync latest props into p5 draw loop
   const buildingsRef = useRef(buildings);
@@ -522,6 +1031,23 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         p5Ref.current.saveCanvas(`arbitrum-city-block-${blockNumber}`, 'png');
       }
     },
+    getCam: () => camRef.current,
+    getScale: () => scaleRef.current,
+    setCam: (x, y) => { camRef.current = { x, y }; },
+    setScale: (s) => { scaleRef.current = Math.max(0.2, Math.min(3.0, s)); },
+    flyTo: (worldX, worldY, targetScale, durationMs = 600) => {
+      cameraTargetRef.current = {
+        fromX: camRef.current.x, fromY: camRef.current.y,
+        fromScale: scaleRef.current,
+        toX: worldX, toY: worldY, toScale: targetScale,
+        startTime: Date.now(), duration: durationMs,
+      };
+    },
+    getGridSize: () => ({ cols: getGridSize().cols, rows: getGridSize().rows }),
+    getCanvasSize: () => p5Ref.current ? { w: p5Ref.current.width, h: p5Ref.current.height } : { w: 0, h: 0 },
+    startTour: () => { autoTourRef.current = { active: true, index: 0, lastSwitch: Date.now(), paused: false }; },
+    stopTour: () => { autoTourRef.current.active = false; },
+    isTourActive: () => autoTourRef.current.active,
   }));
 
   useEffect(() => {
@@ -605,6 +1131,46 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
+        // ── Camera flyTo animation (smooth lerp) ──
+        const camTarget = cameraTargetRef.current;
+        if (camTarget) {
+          const elapsed = Date.now() - camTarget.startTime;
+          const t = Math.min(elapsed / camTarget.duration, 1);
+          const ease2 = 1 - Math.pow(1 - t, 3); // ease-out cubic
+          camRef.current.x = camTarget.fromX + (camTarget.toX - camTarget.fromX) * ease2;
+          camRef.current.y = camTarget.fromY + (camTarget.toY - camTarget.fromY) * ease2;
+          scaleRef.current = camTarget.fromScale + (camTarget.toScale - camTarget.fromScale) * ease2;
+          if (t >= 1) cameraTargetRef.current = null;
+        }
+
+        // ── Auto-tour: cycle through neighborhoods every 6 seconds ──
+        const tour = autoTourRef.current;
+        if (tour.active && !tour.paused && !dragRef.current.active) {
+          const TOUR_INTERVAL = 6000; // 6 seconds per stop
+          const now = Date.now();
+          if (now - tour.lastSwitch > TOUR_INTERVAL) {
+            const hoods = NEIGHBORHOODS;
+            const hood = hoods[tour.index % hoods.length];
+            const centerGX = (hood.bounds.x1 + hood.bounds.x2) / 2;
+            const centerGY = (hood.bounds.y1 + hood.bounds.y2) / 2;
+            const hoodCenter = worldToScreen(centerGX, centerGY);
+            const gc = worldToScreen(gridCenterGX, gridCenterGY);
+            const targetCamX = -(hoodCenter.x - gc.x);
+            const targetCamY = -(hoodCenter.y - gc.y);
+            // Alternate between zoom levels for variety
+            const zoomLevels = [1.2, 0.9, 1.4, 1.0, 1.1, 0.8, 1.3, 1.0, 0.7, 1.5, 0.85, 1.1];
+            const targetZoom = zoomLevels[tour.index % zoomLevels.length];
+            cameraTargetRef.current = {
+              fromX: camRef.current.x, fromY: camRef.current.y,
+              fromScale: scaleRef.current,
+              toX: targetCamX, toY: targetCamY, toScale: targetZoom,
+              startTime: now, duration: 1800, // 1.8s smooth transition
+            };
+            tour.index++;
+            tour.lastSwitch = now;
+          }
+        }
+
         // ── Camera transform (with zoom) ──
         p.push();
         const gridCenter = worldToScreen(gridCenterGX, gridCenterGY);
@@ -613,12 +1179,119 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         p.scale(scale);
         p.translate(-gridCenter.x, -gridCenter.y);
 
+        // ── Viewport culling bounds (world-space) ──
+        const vpLeft = (-p.width / 2 - cam.x) / scale + gridCenter.x;
+        const vpRight = (p.width / 2 - cam.x) / scale + gridCenter.x;
+        const vpTop = (-p.height / 2 - cam.y) / scale + gridCenter.y;
+        const vpBottom = (p.height / 2 - cam.y) / scale + gridCenter.y;
+        // Inverse scale factor for text rendering (keeps labels readable at any zoom)
+        const invScale = 1 / scale;
+        const vpMarginGround = 200;
+
         // ── Ambient city glow (shifts warm at dawn/dusk) ──
         p.noStroke();
         for (let r = 280; r > 0; r -= 10) {
           const alpha = (1 - r / 280) * dn.glowIntensity;
           p.fill(dn.glowR, dn.glowG, dn.glowB, alpha * 255);
           p.ellipse(gridCenter.x, gridCenter.y - 40, r * 5, r * 2.5);
+        }
+
+        // ── City Outskirts (water, parks, shoreline) ──────────────────
+        const OUTSKIRT_MARGIN = 8; // tiles beyond the city grid
+        // Tighter culling margin for outskirts — flat tiles, no tall buildings
+        const vpMarginOutskirts = TILE_W; // 64px is enough for flat iso tiles
+        for (let gy = -OUTSKIRT_MARGIN; gy < rows + OUTSKIRT_MARGIN; gy++) {
+          for (let gx = -OUTSKIRT_MARGIN; gx < cols + OUTSKIRT_MARGIN; gx++) {
+            // Skip tiles that are inside the city grid (drawn separately)
+            if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) continue;
+
+            const pos = worldToScreen(gx, gy);
+            // Viewport culling — tight bounds for flat outskirt tiles
+            if (pos.x < vpLeft - vpMarginOutskirts || pos.x > vpRight + vpMarginOutskirts ||
+                pos.y < vpTop - vpMarginOutskirts || pos.y > vpBottom + vpMarginOutskirts) continue;
+
+            // Distance from city edge
+            const dxEdge = gx < 0 ? -gx : gx >= cols ? gx - cols + 1 : 0;
+            const dyEdge = gy < 0 ? -gy : gy >= rows ? gy - rows + 1 : 0;
+            const edgeDist = Math.max(dxEdge, dyEdge);
+
+            // ── Determine terrain type based on distance and position ──
+            if (edgeDist <= 2) {
+              // Shore / boardwalk — transition zone
+              const checker = (gx + gy) % 2 === 0;
+              const shoreLight = checker ? 15 : 8;
+              const parkChance = ((gx * 7 + gy * 13) % 11) / 11;
+              if (parkChance > 0.6) {
+                // Park/green patches near shore
+                const greenPulse = 0.7 + Math.sin(fc * 0.01 + gx * 0.3 + gy * 0.5) * 0.15;
+                drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
+                  [15, 45 * greenPulse, 20, 160],
+                  [20, 55, 25, 50]);
+                // Mini tree
+                if (parkChance > 0.8 && edgeDist === 1) {
+                  const treeY = pos.y - 4;
+                  p.fill(20, 70, 30, 180);
+                  p.noStroke();
+                  p.ellipse(pos.x, treeY, 6, 5);
+                  p.fill(40, 90, 40, 150);
+                  p.ellipse(pos.x, treeY - 2, 4, 3);
+                }
+              } else {
+                // Concrete boardwalk
+                drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
+                  [18 + shoreLight, 22 + shoreLight, 30 + shoreLight, 140],
+                  [25, 30, 40, 40]);
+                // Tiny street lamp at corners
+                if ((gx + gy) % 5 === 0 && edgeDist === 1) {
+                  p.fill(255, 200, 100, 100 + dn.night * 100);
+                  p.noStroke();
+                  p.ellipse(pos.x, pos.y - 8, 2, 2);
+                  if (dn.night > 0.2) {
+                    p.fill(255, 200, 100, dn.night * 30);
+                    p.ellipse(pos.x, pos.y - 6, 8, 6);
+                  }
+                  p.stroke(60, 60, 70, 120);
+                  p.strokeWeight(0.5);
+                  p.line(pos.x, pos.y, pos.x, pos.y - 8);
+                  p.noStroke();
+                }
+              }
+            } else {
+              // ── Water tiles ──
+              const waterDepth = Math.min(1, (edgeDist - 2) / 5);
+              const wavePhase = fc * 0.015 + gx * 0.4 + gy * 0.6;
+              const waveBright = Math.sin(wavePhase) * 8;
+              const checker = (gx + gy) % 2 === 0;
+
+              // Deep navy blue water with subtle wave animation
+              const wr = 8 + waveBright;
+              const wg = 18 + waveBright + waterDepth * 5;
+              const wb = 45 + waveBright - waterDepth * 10;
+              const wa = 130 + waterDepth * 50 + (checker ? 15 : 0);
+
+              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
+                [wr, wg, wb, wa],
+                [wr + 5, wg + 5, wb + 8, 25]);
+
+              // Water surface shimmer (sparkle effect)
+              if (dn.night < 0.5) {
+                const shimmer = Math.sin(fc * 0.08 + gx * 1.7 + gy * 2.3);
+                if (shimmer > 0.85) {
+                  p.fill(180, 220, 255, (shimmer - 0.85) * 800 * (1 - dn.night));
+                  p.noStroke();
+                  p.ellipse(pos.x + Math.sin(gx) * 5, pos.y + Math.cos(gy) * 2, 2, 1);
+                }
+              }
+
+              // Night water reflection (city light reflection on water)
+              if (dn.night > 0.3 && edgeDist <= 4) {
+                const reflectAlpha = dn.night * (1 - (edgeDist - 2) / 3) * 20;
+                p.fill(18, 100, 200, reflectAlpha);
+                p.noStroke();
+                p.ellipse(pos.x, pos.y, TILE_W * 0.6, TILE_H * 0.4);
+              }
+            }
+          }
         }
 
         // ── Ground tiles with neighborhood tinting ──
@@ -629,12 +1302,29 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
+        // Road border rows/cols (neighborhood boundaries)
+        const roadRows = new Set([9, 10, 19, 20, 29, 30]);
+        const roadCols = new Set([11, 12, 13, 23, 24, 25, 36, 37, 38]);
+
         for (let gy = 0; gy < rows; gy++) {
           for (let gx = 0; gx < cols; gx++) {
             const pos = worldToScreen(gx, gy);
+
+            // Viewport culling — skip off-screen ground tiles
+            if (pos.x < vpLeft - vpMarginGround || pos.x > vpRight + vpMarginGround ||
+                pos.y < vpTop - vpMarginGround || pos.y > vpBottom + vpMarginGround) {
+              continue;
+            }
+
             const isOccupied = occupiedCells.has(`${gx},${gy}`);
             const checker = (gx + gy) % 2 === 0;
             const neighborhood = getNeighborhoodForCell(gx, gy);
+
+            // Check if this cell is a road/border
+            const isRoadH = roadRows.has(gy);
+            const isRoadV = roadCols.has(gx);
+            const isRoad = isRoadH || isRoadV;
+            const isIntersection = isRoadH && isRoadV;
 
             let baseR = 13, baseG = 20, baseB = 35;
             if (neighborhood) {
@@ -647,42 +1337,98 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             }
 
-            const alphaBase = checker ? 170 : 135;
-            const fillColor = isOccupied
-              ? [baseR + 8, baseG + 8, baseB + 14, alphaBase + 40]
-              : [baseR, baseG, baseB, alphaBase];
+            if (isRoad) {
+              // ── Road tiles: darker asphalt with lane markings ──
+              const roadChecker = checker ? 8 : 0;
+              const fillColor = isIntersection
+                ? [22 + roadChecker, 25 + roadChecker, 38 + roadChecker, 200]
+                : [18 + roadChecker, 22 + roadChecker, 34 + roadChecker, 190];
+              const strokeColor = [30, 35, 50, 60];
+              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
 
-            const strokeColor = neighborhood
-              ? [baseR + 10, baseG + 15, baseB + 25, 55]
-              : [20, 26, 44, 35];
+              // Lane dashes (yellow center line)
+              if (!isIntersection && (gx + gy) % 4 < 2) {
+                const dashAlpha = 80 + dn.night * 40;
+                p.fill(200, 180, 50, dashAlpha);
+                p.noStroke();
+                if (isRoadH && (gy === 9 || gy === 19 || gy === 29)) {
+                  // Horizontal road center dash
+                  p.rect(pos.x - 4, pos.y - 0.5, 8, 1);
+                } else if (isRoadV && (gx === 12 || gx === 24 || gx === 37)) {
+                  // Vertical road center dash
+                  p.rect(pos.x - 0.5, pos.y - 4, 1, 8);
+                }
+              }
 
-            drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
+              // Intersection crosswalk markings
+              if (isIntersection && (gx + gy) % 2 === 0) {
+                p.fill(200, 200, 200, 50);
+                p.noStroke();
+                p.rect(pos.x - 6, pos.y - 1, 12, 2);
+              }
+            } else {
+              // ── Regular ground tiles ──
+              const alphaBase = checker ? 170 : 135;
+              const fillColor = isOccupied
+                ? [baseR + 8, baseG + 8, baseB + 14, alphaBase + 40]
+                : [baseR, baseG, baseB, alphaBase];
+
+              const strokeColor = neighborhood
+                ? [baseR + 10, baseG + 15, baseB + 25, 55]
+                : [20, 26, 44, 35];
+
+              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
+            }
           }
         }
 
-        // ── Neighborhood labels ──
+        // ── Neighborhood labels (scale-compensated: always readable) ──
+        // LOD gating: skip labels when zoomed out too far
+        if (scale >= 0.5) {
         p.textAlign(p.CENTER, p.CENTER);
         for (const n of NEIGHBORHOODS) {
           const centerGX = (n.bounds.x1 + n.bounds.x2) / 2;
           const centerGY = (n.bounds.y1 + n.bounds.y2) / 2;
           const labelPos = worldToScreen(centerGX, centerGY);
 
+          // Viewport culling for labels (generous margin for large text)
+          if (labelPos.x < vpLeft - 300 || labelPos.x > vpRight + 300 ||
+              labelPos.y < vpTop - 200 || labelPos.y > vpBottom + 200) continue;
+
           const cr = parseInt(n.color.slice(1, 3), 16);
           const cg = parseInt(n.color.slice(3, 5), 16);
           const cb = parseInt(n.color.slice(5, 7), 16);
-          const pulse = 0.6 + Math.sin(fc * 0.012) * 0.2;
+          const pulse = 0.7 + Math.sin(fc * 0.015) * 0.3;
+
+          // Scale-compensated text: multiply by invScale so it stays ~12px on screen
+          // at any zoom level, then clamp to reasonable world-space bounds
+          const screenTargetSize = 12; // desired screen-space px
+          const baseSize = Math.max(6, Math.min(40, screenTargetSize * invScale));
 
           p.textFont('monospace');
-          p.textSize(10);
-          p.fill(cr, cg, cb, pulse * 35);
-          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 8);
-          p.fill(cr, cg, cb, pulse * 70);
-          p.textSize(9);
-          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 8);
-          p.fill(cr, cg, cb, 170);
-          p.textSize(8);
-          p.text(n.name.toUpperCase(), labelPos.x, labelPos.y - 7);
+
+          const labelText = n.name.toUpperCase();
+          const pillW = labelText.length * (baseSize * 0.55) + 16 * invScale;
+          const pillH = baseSize + 6 * invScale;
+          p.fill(10, 15, 30, 180);
+          p.noStroke();
+          p.rect(labelPos.x - pillW / 2, labelPos.y - pillH / 2 - 4 * invScale, pillW, pillH, 3 * invScale);
+
+          // Color accent line under text
+          p.fill(cr, cg, cb, pulse * 140);
+          p.rect(labelPos.x - pillW * 0.35, labelPos.y + pillH / 2 - 5 * invScale, pillW * 0.7, 1.5 * invScale);
+
+          // Glow text (behind — larger, translucent)
+          p.textSize(baseSize + 1 * invScale);
+          p.fill(cr, cg, cb, pulse * 50);
+          p.text(labelText, labelPos.x, labelPos.y - 4 * invScale);
+
+          // Main text (crisp, bright)
+          p.textSize(baseSize);
+          p.fill(cr, cg, cb, 245);
+          p.text(labelText, labelPos.x, labelPos.y - 4 * invScale);
         }
+        } // end LOD gate: neighborhood labels
 
         // ── Pedestrians (behind buildings for depth) ──
         const currentPedestrians = getPedestrians();
@@ -857,6 +1603,16 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         // ── Buildings (depth-sorted back-to-front) ──
+        // Large margin so tall buildings (skyscrapers, mega) never get chopped
+        const bldgMargin = 500;
+
+        // Pre-compute scaled tile dimensions once per frame (avoids per-building multiply)
+        const tierDims = {};
+        for (const tierName of ['tiny', 'medium', 'large', 'skyscraper', 'mega']) {
+          const ts = SIZE_TIERS[tierName].spriteScale;
+          tierDims[tierName] = { ts, tw: TILE_W * ts, th: TILE_H * ts };
+        }
+
         if (currentBuildings && currentBuildings.length > 0) {
           const sorted = [...currentBuildings].sort((a, b) => {
             const da = a.gridX + a.gridY;
@@ -864,8 +1620,16 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             return da !== db ? da - db : a.gridX - b.gridX;
           });
 
+          let culledCount = 0;
           for (const building of sorted) {
             const pos = worldToScreen(building.gridX, building.gridY);
+
+            // Viewport culling — skip buildings completely off-screen
+            if (pos.x < vpLeft - bldgMargin || pos.x > vpRight + bldgMargin ||
+                pos.y < vpTop - bldgMargin * 2 || pos.y > vpBottom + bldgMargin) {
+              culledCount++;
+              continue;
+            }
 
             // Spawn animation
             const elapsed = Date.now() - building.spawnTime;
@@ -873,24 +1637,39 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const ease = 1 - Math.pow(1 - t, 3);
 
             const bh = BUILDING_HEIGHTS[building.type] || 80;
-            const tierConfig = getTierConfig(building.sizeTier || 'medium');
-            const tierScale = tierConfig.spriteScale;
+            const td = tierDims[building.sizeTier || 'medium'] || tierDims.medium;
+            const tierScale = td.ts;
+            const scaledTileW = td.tw;
+            const scaledTileH = td.th;
 
-            // ── Sponsor glow (scale with tier) ──
+            // ── Sponsor glow (scale with tier — dramatic for mega) ──
             if (building.isSponsor) {
-              const glowScale = tierScale;
               const sponsorPulse = 0.4 + Math.sin(fc * 0.04) * 0.3;
-              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 50);
+              // Outer diffuse glow
+              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 30);
               p.noStroke();
-              p.ellipse(pos.x, pos.y - bh * 0.4 * glowScale, TILE_W * 3 * glowScale, TILE_H * 5 * glowScale);
+              p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 4, scaledTileH * 7);
+              // Inner bright glow
+              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 60);
+              p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 2, scaledTileH * 3.5);
             }
 
-            // ── Activity pulse glow (scale with tier) ──
+            // ── Activity pulse glow (dramatic, multi-ring) ──
             if (building.activity > 0) {
-              const pulseAlpha = building.activity * (0.5 + Math.sin(fc * 0.1) * 0.3);
-              p.fill(building.tint[0], building.tint[1], building.tint[2], pulseAlpha * 70);
+              const act = building.activity;
+              const pulseBase = 0.5 + Math.sin(fc * 0.1) * 0.3;
+              const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
               p.noStroke();
-              p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, TILE_W * 1.6 * tierScale, TILE_H * 2.2 * tierScale);
+              // Outer glow ring (faint, larger)
+              if (act > 0.2) {
+                const outerAlpha = (act - 0.2) * pulseBase * 35;
+                p.fill(tr, tg, tb, outerAlpha);
+                p.ellipse(pos.x, pos.y - bh * 0.3 * tierScale, scaledTileW * 2.4, scaledTileH * 3.5);
+              }
+              // Inner glow (always visible when active)
+              const innerAlpha = act * pulseBase * 80;
+              p.fill(tr, tg, tb, innerAlpha);
+              p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 1.4, scaledTileH * 2);
             }
 
             // ── Render building (tier-scaled) ──
@@ -948,51 +1727,115 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               p.endShape(p.CLOSE);
             }
 
-            // ── Protocol name label ──
-            if (building.protocol && building.permanent) {
-              const labelY = pos.y - bh * ease * tierScale - 8;
-              p.textAlign(p.CENTER, p.BOTTOM);
+            // ── Protocol name label (scale-compensated for zoom clarity) ──
+            // LOD gating: skip building labels when zoomed out too far
+            if (scale >= 0.5 && building.protocol && building.permanent) {
+              const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
+              const buildH = bh * ease * tierScale;
               p.textFont('monospace');
 
               if (building.isSponsor) {
-                // Sponsor labels: bigger, brighter, with background pill
+                // ── SPONSOR: ON-BUILDING text (scales with zoom for clarity) ──
                 const labelText = building.protocol.toUpperCase();
-                const labelW = labelText.length * 5 + 8;
+                const faceW = scaledTileW * 0.45;
 
-                // Background pill
-                p.fill(0, 0, 0, 140);
+                // Font size: scale-compensated so it's readable at any zoom
+                // Base: proportional to building face, then boost with invScale
+                const rawFontSize = Math.max(7, Math.min(14, faceW / labelText.length * 1.8));
+                // Blend between world-space and screen-space sizing
+                const zoomBoost = Math.max(1, invScale * 0.5);
+                const nameFontSize = rawFontSize * Math.min(zoomBoost, 2.5);
+                const nameY = pos.y - buildH * 0.45;
+                const nameX = pos.x - scaledTileW * 0.08;
+
+                // Dark banner behind name
+                const bannerW = nameFontSize * labelText.length * 0.6 + 14 * zoomBoost;
+                const bannerH = nameFontSize + 10 * zoomBoost;
+                p.fill(0, 0, 0, 200);
                 p.noStroke();
-                p.rect(pos.x - labelW / 2, labelY - 10, labelW, 10, 2);
+                p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
 
-                // Star icon
-                p.fill(255, 215, 0, 200);
-                p.textSize(6);
-                p.text('\u2605', pos.x - labelW / 2 + 5, labelY - 1);
+                // Colored border
+                p.noFill();
+                p.stroke(tr, tg, tb, 220);
+                p.strokeWeight(Math.max(1, 1.5 * zoomBoost));
+                p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
+                p.noStroke();
 
-                // Name
-                p.fill(building.tint[0], building.tint[1], building.tint[2], 255);
-                p.textSize(7);
-                p.text(labelText, pos.x + 2, labelY);
+                // Name text — BRIGHT
+                p.fill(tr, tg, tb, 255);
+                p.textSize(nameFontSize);
+                p.textAlign(p.CENTER, p.CENTER);
+                p.text(labelText, nameX, nameY);
 
-                // "SPONSOR" sub-label
-                p.fill(255, 215, 0, 120);
-                p.textSize(5);
-                p.text('SPONSOR', pos.x, labelY + 7);
+                // "★ SPONSOR ★" sub-label
+                const subFontSize = Math.max(4, nameFontSize * 0.5);
+                p.fill(255, 215, 0, 220);
+                p.textSize(subFontSize);
+                p.text('\u2605 SPONSOR \u2605', nameX, nameY + nameFontSize * 0.65 + 2 * zoomBoost);
+
+                // Neon accent lines
+                const lineH = bannerH * 0.8;
+                const lineX1 = nameX - bannerW / 2 - 2 * zoomBoost;
+                const lineX2 = nameX + bannerW / 2 + 2 * zoomBoost;
+                const linePulse = 0.6 + Math.sin(fc * 0.06) * 0.4;
+                p.stroke(tr, tg, tb, linePulse * 160);
+                p.strokeWeight(Math.max(1, zoomBoost));
+                p.line(lineX1, nameY - lineH / 2, lineX1, nameY + lineH / 2);
+                p.line(lineX2, nameY - lineH / 2, lineX2, nameY + lineH / 2);
+                p.noStroke();
+
+                // Rooftop name plate (always visible, scales with zoom)
+                const roofY = pos.y - buildH - 6 * zoomBoost;
+                const roofFontSize = Math.max(5, nameFontSize * 0.65);
+                const roofW = roofFontSize * labelText.length * 0.55 + 10 * zoomBoost;
+                p.fill(tr, tg, tb, 50);
+                p.noStroke();
+                p.ellipse(pos.x, roofY, roofW * 1.5, roofFontSize * 3);
+                p.fill(tr, tg, tb, 230);
+                p.textSize(roofFontSize);
+                p.textAlign(p.CENTER, p.CENTER);
+                p.text(labelText, pos.x, roofY);
+
               } else {
-                // Regular protocol labels: subtle glow + crisp text
-                p.fill(building.tint[0], building.tint[1], building.tint[2], 100);
-                p.textSize(7);
-                p.text(building.protocol, pos.x, labelY);
-                p.fill(building.tint[0], building.tint[1], building.tint[2], 210);
-                p.textSize(6);
-                p.text(building.protocol, pos.x, labelY + 1);
+                // ── Regular protocol labels (scale-compensated) ──
+                const labelText = building.protocol;
+                const buildH2 = bh * ease * tierScale;
+                // Base font proportional to tier, with zoom boost
+                const rawFont = Math.max(5, Math.min(8, scaledTileW * 0.08));
+                const zoomBoost = Math.max(1, invScale * 0.4);
+                const fontSize = rawFont * Math.min(zoomBoost, 2.0);
+                const nameY = pos.y - buildH2 * 0.4;
+                const nameX = pos.x - scaledTileW * 0.06;
+
+                // Dark banner
+                const charW = fontSize * 0.58;
+                const labelW = labelText.length * charW + 8 * zoomBoost;
+                const pillH = fontSize + 4 * zoomBoost;
+
+                p.fill(0, 0, 0, 170);
+                p.noStroke();
+                p.rect(nameX - labelW / 2, nameY - pillH / 2, labelW, pillH, 1.5);
+
+                // Color accent line
+                p.fill(tr, tg, tb, 140);
+                p.rect(nameX - labelW * 0.4, nameY + pillH / 2 - 1.5, labelW * 0.8, Math.max(1, 1.5 * zoomBoost));
+
+                // Protocol name
+                p.fill(tr, tg, tb, 240);
+                p.textSize(fontSize);
+                p.textAlign(p.CENTER, p.CENTER);
+                p.text(labelText, nameX, nameY);
               }
             }
 
             // ── Sponsor-specific effects ──
             if (building.isSponsor) {
-              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn);
+              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale);
             }
+
+            // ── Data-driven visual effects ──
+            drawDataEffects(p, building, pos, bh, tierScale, fc, dn, scale);
 
             p.pop();
           }
@@ -1050,6 +1893,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           startCamX: camRef.current.x,
           startCamY: camRef.current.y,
         };
+        // Cancel any active camera animation when user drags
+        cameraTargetRef.current = null;
+        // Pause auto-tour on user interaction (resume after 10s idle)
+        if (autoTourRef.current.active) {
+          autoTourRef.current.paused = true;
+          autoTourRef.current.lastSwitch = Date.now() + 10000; // resume after 10s
+          setTimeout(() => { if (autoTourRef.current.active) autoTourRef.current.paused = false; }, 10000);
+        }
         if (containerRef.current) containerRef.current.style.cursor = 'grabbing';
       };
 
