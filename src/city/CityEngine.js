@@ -296,7 +296,7 @@ let buildings = [];
 
 // Pedestrian system — tiny people walking between buildings
 let pedestrians = [];
-const MAX_PEDESTRIANS = 150;
+const MAX_PEDESTRIANS = 200;
 
 const PED_TYPES = [
   { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false, charType: 'business-person' },
@@ -309,7 +309,7 @@ const PED_TYPES = [
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
-const MAX_VEHICLES = 40;
+const MAX_VEHICLES = 80;
 
 // ---------------------------------------------------------------------------
 // Boat system — ferry boats on the water representing bridge traffic
@@ -332,10 +332,10 @@ const DESTINATIONS = [
 ];
 
 const VEHICLE_TYPES = [
-  { id: 'sedan',  bodyColor: '#44AAFF', size: 4, speed: [0.8, 1.2] },
-  { id: 'taxi',   bodyColor: '#FFCC00', size: 4, speed: [0.6, 0.9] },
-  { id: 'van',    bodyColor: '#888888', size: 6, speed: [0.5, 0.8] },
-  { id: 'sports', bodyColor: '#FF4444', size: 3, speed: [1.2, 1.8] },
+  { id: 'sedan',  bodyColor: '#44AAFF', size: 8, speed: [0.8, 1.2] },
+  { id: 'taxi',   bodyColor: '#FFCC00', size: 8, speed: [0.6, 0.9] },
+  { id: 'van',    bodyColor: '#888888', size: 10, speed: [0.5, 0.8] },
+  { id: 'sports', bodyColor: '#FF4444', size: 6, speed: [1.2, 1.8] },
 ];
 
 const cityStats = {
@@ -589,20 +589,29 @@ function findNearestRoadCell(gx, gy) {
 /** Spawn pedestrians proportional to activity. Called each block. */
 function updatePedestrians(txCount) {
   // Spawn new pedestrians based on tx volume
-  const spawnCount = Math.min(Math.floor(txCount / 10), 10);
+  const spawnCount = Math.min(Math.floor(txCount / 3), 15);
   for (let i = 0; i < spawnCount && pedestrians.length < MAX_PEDESTRIANS; i++) {
     if (buildings.length < 2) continue;
     const fromIdx = Math.floor(Math.random() * buildings.length);
     const from = buildings[fromIdx];
 
-    // Pick a different building as destination
-    let to;
-    let attempts = 0;
-    do {
-      to = buildings[Math.floor(Math.random() * buildings.length)];
-      attempts++;
-    } while (to === from && attempts < 10);
-    if (to === from) continue;
+    // Weight building selection toward high-activity protocols
+    const weightedBuildings = buildings.filter(b => b !== from && !(ROAD_ROWS.has(b.gridY) || ROAD_COLS.has(b.gridX)));
+    if (weightedBuildings.length === 0) continue;
+
+    let totalWeight = 0;
+    const weights = weightedBuildings.map(b => {
+      const w = 0.1 + (b.activity || 0) + (b.importanceScore || 0) * 2;
+      totalWeight += w;
+      return w;
+    });
+
+    let roll = Math.random() * totalWeight;
+    let to = weightedBuildings[0];
+    for (let wi = 0; wi < weightedBuildings.length; wi++) {
+      roll -= weights[wi];
+      if (roll <= 0) { to = weightedBuildings[wi]; break; }
+    }
 
     // Build waypoint path along roads
     const waypoints = buildRoadPath(from.gridX, from.gridY, to.gridX, to.gridY);
@@ -675,7 +684,9 @@ const ROAD_COL_ARR = [11, 12, 23, 24, 36, 37];
 /** Spawn vehicles ONLY on road corridors (ROAD_ROWS / ROAD_COLS). */
 function updateVehicles(tps) {
   // Spawn new vehicles based on TPS
-  const spawnCount = Math.min(Math.floor(tps / 50), 5);
+  // Guarantee minimum vehicle presence for visual interest
+  const baseSpawn = vehicles.length < 10 ? 2 : 0;
+  const spawnCount = Math.min(Math.floor(tps / 10) + baseSpawn, 8);
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
     const isHorizontal = Math.random() > 0.5;
     let startGx, startGy, endGx, endGy;
