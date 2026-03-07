@@ -323,8 +323,8 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Trader Joe',  type: 'commercial', gridX: 14, gridY: 7,  tint: [232, 65, 66],    sector: 'defi',    sprite: 'trader_joe' },
   { protocol: 'Ramses',      type: 'commercial', gridX: 1,  gridY: 13, tint: [255, 215, 0],    sector: 'defi',    sprite: 'ramses' },
   { protocol: 'PancakeSwap', type: 'commercial', gridX: 13, gridY: 13, tint: [210, 160, 60],   sector: 'defi',    sprite: 'pancakeswap' },
-  { protocol: 'Chronos',    type: 'office',     gridX: 7,  gridY: 10, tint: [0, 200, 255],    sector: 'defi',    sprite: 'defi_generic' },
-  { protocol: 'DODO',       type: 'commercial', gridX: 16, gridY: 10, tint: [255, 230, 0],    sector: 'defi',    sprite: 'defi_generic' },
+  { protocol: 'Chronos',    type: 'office',     gridX: 7,  gridY: 10, tint: [0, 200, 255],    sector: 'defi',    sprite: 'defi_large_0' },
+  { protocol: 'DODO',       type: 'commercial', gridX: 16, gridY: 10, tint: [255, 230, 0],    sector: 'defi',    sprite: 'defi_medium_3' },
 
   // === Lending Quarter (18-35, 0-14) ===
   { protocol: 'Aave',        type: 'skyscraper', gridX: 21, gridY: 3,  tint: [182, 80, 158],   sector: 'lending', sprite: 'aave' },
@@ -396,7 +396,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Pyth',        type: 'commercial', gridX: 55, gridY: 21, tint: [110, 69, 226],   sector: 'infra',  sprite: 'pyth' },
   { protocol: 'Safe',        type: 'office',     gridX: 73, gridY: 20, tint: [18, 255, 128],   sector: 'infra',  sprite: 'safe' },
   { protocol: 'Forta',       type: 'commercial', gridX: 61, gridY: 26, tint: [107, 63, 244],   sector: 'infra',  sprite: 'safe' },
-  { protocol: 'Gelato',      type: 'commercial', gridX: 65, gridY: 22, tint: [255, 120, 180],  sector: 'infra',  sprite: 'infra_generic' },
+  { protocol: 'Gelato',      type: 'commercial', gridX: 65, gridY: 22, tint: [255, 120, 180],  sector: 'infra',  sprite: 'infra_medium_2' },
   { protocol: 'Orbit',       type: 'landmark',   gridX: 67, gridY: 25, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
 
   // === SPONSOR LANDMARKS — Premium positions ===
@@ -1581,24 +1581,33 @@ function initCity() {
       }
     }
 
-    // Select sprite: neighborhood-specific + tier-specific (intentional, not random)
+    // Select sprite: maximize variety — no two adjacent buildings share same sprite
     const variantCount = tierVariantCounts[sizeTier] || 8;
-    // Avoid using same sprite as any building within 3-cell radius
-    const nearbyKey = `${Math.floor(gx / 3)}-${Math.floor(gy / 3)}`;
-    const usedInArea = usedSpritesNearby.get(nearbyKey) || new Set();
-    let variantIdx = 0;
+    // Check actual neighboring cells (not grid chunks) for used sprites
+    const usedNearby = new Set();
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+          const neighbor = grid[ny * GRID_COLS + nx];
+          if (neighbor && neighbor.sprite) usedNearby.add(neighbor.sprite);
+        }
+      }
+    }
+    // Round-robin through all variants, picking first unused by neighbors
+    // Use position-based seed for deterministic variety (not pure random)
+    const positionSeed = (gx * 7 + gy * 13) % variantCount;
+    let variantIdx = positionSeed;
     for (let attempt = 0; attempt < variantCount; attempt++) {
-      const candidate = Math.floor(Math.random() * variantCount);
+      const candidate = (positionSeed + attempt) % variantCount;
       const candidateKey = `${neighborhood.id}_${sizeTier}_${candidate}`;
-      if (!usedInArea.has(candidateKey)) {
+      if (!usedNearby.has(candidateKey)) {
         variantIdx = candidate;
         break;
       }
-      variantIdx = candidate; // fallback to last tried
     }
     const spriteKey = `${neighborhood.id}_${sizeTier}_${variantIdx}`;
-    usedInArea.add(spriteKey);
-    usedSpritesNearby.set(nearbyKey, usedInArea);
 
     const nColor = neighborhood.color;
     const baseTint = hexToRgb(nColor);
@@ -1664,7 +1673,12 @@ function initCity() {
       const nColor = neighborhood.color;
       const baseTint = hexToRgb(nColor);
       const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
-      const variantIdx = Math.floor(Math.random() * 8);
+      // Use position-based variant selection for maximum variety
+      // Also occasionally use medium sprites for infill to break up monotony
+      const useMedium = (gx + gy) % 5 === 0; // 20% chance of medium-sized infill
+      const infillTier = useMedium ? 'medium' : 'tiny';
+      const infillVariantCount = useMedium ? 6 : 8;
+      const variantIdx = (gx * 11 + gy * 17) % infillVariantCount;
 
       const building = {
         id: `infill-${gx}-${gy}`,
@@ -1682,10 +1696,10 @@ function initCity() {
         permanent: false,
         activity: Math.random() * 0.1,
         sector: neighborhood.id,
-        sprite: `${neighborhood.id}_tiny_${variantIdx}`,
+        sprite: `${neighborhood.id}_${infillTier}_${variantIdx}`,
         isSponsor: false,
         importanceScore: 0,
-        sizeTier: 'tiny',
+        sizeTier: infillTier,
       };
 
       grid[cellIdx] = building;
