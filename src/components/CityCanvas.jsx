@@ -2990,13 +2990,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (gx === hoveredGridRef.current.gx && gy === hoveredGridRef.current.gy) return;
         hoveredGridRef.current = { gx, gy };
 
-        // Find protocol building at this grid cell
+        // Find protocol building at this grid cell (supports multi-cell footprints)
         const currentBuildings = buildingsRef.current;
         if (!currentBuildings) return;
 
-        const building = currentBuildings.find(
-          b => b.protocol && b.permanent && b.gridX === gx && b.gridY === gy
-        );
+        const building = currentBuildings.find(b => {
+          if (!b.protocol || !b.permanent) return false;
+          const tier = SIZE_TIERS[b.sizeTier || 'medium'] || SIZE_TIERS.medium;
+          const [fw, fh] = tier.gridFootprint;
+          return gx >= b.gridX && gx < b.gridX + fw &&
+                 gy >= b.gridY && gy < b.gridY + fh;
+        });
 
         if (onHoverBuildingRef.current) {
           onHoverBuildingRef.current(building || null, p.mouseX, p.mouseY);
