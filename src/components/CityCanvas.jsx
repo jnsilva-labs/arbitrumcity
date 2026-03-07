@@ -241,6 +241,171 @@ function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul, neighborhoodId, bu
   }
 }
 
+// ── Sponsor-Specific Visual Effects ─────────────────────────────────
+function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn) {
+  const protocol = building.protocol;
+  const cx = pos.x;
+  const cy = pos.y;
+  const h = bh * tierScale;
+
+  if (protocol === 'Alchemy') {
+    // Power plant — energy streams flowing outward
+    const streamCount = 6;
+    for (let i = 0; i < streamCount; i++) {
+      const angle = (fc * 0.02 + i * Math.PI * 2 / streamCount) % (Math.PI * 2);
+      const dist = 20 + Math.sin(fc * 0.05 + i) * 10;
+      const sx = cx + Math.cos(angle) * dist;
+      const sy = cy - h * 0.5 + Math.sin(angle) * dist * 0.5;
+      // Energy particle
+      const alpha = 150 + Math.sin(fc * 0.1 + i * 2) * 80;
+      p.fill(18, 170, 255, alpha);
+      p.noStroke();
+      p.ellipse(sx, sy, 3, 3);
+      // Trail
+      const tx = cx + Math.cos(angle) * (dist - 8);
+      const ty = cy - h * 0.5 + Math.sin(angle) * (dist - 8) * 0.5;
+      p.stroke(18, 170, 255, alpha * 0.4);
+      p.strokeWeight(1);
+      p.line(cx, cy - h * 0.5, tx, ty);
+      p.noStroke();
+    }
+    // Central glow
+    p.fill(18, 170, 255, 30 + Math.sin(fc * 0.03) * 15);
+    p.ellipse(cx, cy - h * 0.5, 50, 30);
+  }
+
+  else if (protocol === 'Dune') {
+    // Observatory — rotating dish + analytics rings
+    const dishAngle = fc * 0.03;
+    const dishLen = 12;
+    const dishCx = cx;
+    const dishCy = cy - h - 5;
+    // Rotating dish line
+    p.stroke(255, 140, 50, 200);
+    p.strokeWeight(2);
+    p.line(dishCx, dishCy, dishCx + Math.cos(dishAngle) * dishLen, dishCy + Math.sin(dishAngle) * dishLen * 0.5);
+    p.noStroke();
+    // Signal pulse rings
+    for (let r = 0; r < 3; r++) {
+      const ringR = ((fc * 0.5 + r * 20) % 60);
+      const ringAlpha = Math.max(0, 120 - ringR * 2);
+      p.noFill();
+      p.stroke(255, 140, 50, ringAlpha);
+      p.strokeWeight(1);
+      p.ellipse(dishCx, dishCy, ringR * 2, ringR);
+      p.noStroke();
+    }
+    // Analytics billboard glow
+    p.fill(255, 140, 50, 40 + Math.sin(fc * 0.04) * 20);
+    p.noStroke();
+    p.rect(cx - 15, cy - h * 0.6, 30, 8);
+  }
+
+  else if (protocol === 'LayerZero') {
+    // Bridge — animated beams toward city edges
+    const beamAlpha = 100 + Math.sin(fc * 0.06) * 60;
+    const beamProgress = (fc * 0.01) % 1;
+    // Beam left (toward city border)
+    p.stroke(255, 255, 255, beamAlpha);
+    p.strokeWeight(2);
+    const beamLen = 80;
+    const leftEndX = cx - beamLen;
+    const leftEndY = cy - h * 0.3 + beamLen * 0.5;
+    p.line(cx, cy - h * 0.4, leftEndX, leftEndY);
+    // Traveling pulse on beam
+    const pulseX = cx + (leftEndX - cx) * beamProgress;
+    const pulseY = (cy - h * 0.4) + (leftEndY - (cy - h * 0.4)) * beamProgress;
+    p.noStroke();
+    p.fill(255, 255, 255, 200);
+    p.ellipse(pulseX, pulseY, 4, 4);
+    // Beam right
+    p.stroke(255, 255, 255, beamAlpha);
+    p.strokeWeight(2);
+    const rightEndX = cx + beamLen;
+    const rightEndY = cy - h * 0.3 + beamLen * 0.5;
+    p.line(cx, cy - h * 0.4, rightEndX, rightEndY);
+    const pulse2X = cx + (rightEndX - cx) * ((beamProgress + 0.5) % 1);
+    const pulse2Y = (cy - h * 0.4) + (rightEndY - (cy - h * 0.4)) * ((beamProgress + 0.5) % 1);
+    p.noStroke();
+    p.fill(255, 255, 255, 200);
+    p.ellipse(pulse2X, pulse2Y, 4, 4);
+    p.noStroke();
+  }
+
+  else if (protocol === 'GMX') {
+    // Trading floor — LED ticker scrolling
+    const tickerY = cy - h * 0.35;
+    const tickerW = 40;
+    // Ticker background
+    p.fill(0, 0, 20, 180);
+    p.noStroke();
+    p.rect(cx - tickerW / 2, tickerY, tickerW, 6);
+    // Scrolling colored dots (simulating price data)
+    for (let i = 0; i < 10; i++) {
+      const dotX = ((fc * 0.5 + i * 4) % tickerW) + cx - tickerW / 2;
+      const isGreen = Math.sin(fc * 0.02 + i * 1.5) > 0;
+      p.fill(isGreen ? 46 : 255, isGreen ? 230 : 50, isGreen ? 100 : 50, 200);
+      p.rect(dotX, tickerY + 1, 2, 4);
+    }
+    // Trade flash
+    if (Math.sin(fc * 0.08) > 0.9) {
+      p.fill(46, 66, 248, 60);
+      p.ellipse(cx, cy - h * 0.4, 30, 20);
+    }
+  }
+
+  else if (protocol === 'Robinhood Chain') {
+    // Stock exchange — crowd of tiny dots around building
+    const crowdCount = 12;
+    for (let i = 0; i < crowdCount; i++) {
+      const angle = (i / crowdCount) * Math.PI * 2 + fc * 0.005;
+      const dist = 15 + Math.sin(fc * 0.03 + i * 0.8) * 5;
+      const px = cx + Math.cos(angle) * dist;
+      const py = cy + Math.sin(angle) * dist * 0.5 - 3;
+      const alpha = 150 + Math.sin(fc * 0.08 + i) * 50;
+      p.fill(0, 200, 80, alpha);
+      p.noStroke();
+      p.rect(px - 1, py - 2, 2, 3);  // Tiny person
+      p.fill(255, 220, 180, alpha);
+      p.rect(px - 0.5, py - 3, 1, 1);  // Head
+    }
+    // Upward green arrow pulse
+    if (Math.sin(fc * 0.05) > 0) {
+      const arrowY = cy - h - 10 - (fc % 30) * 0.3;
+      p.fill(0, 200, 80, 150 - (fc % 30) * 5);
+      p.triangle(cx, arrowY, cx - 3, arrowY + 5, cx + 3, arrowY + 5);
+    }
+  }
+
+  else if (protocol === 'Fhenix') {
+    // Encrypted fortress — shield dome
+    const shieldPulse = Math.sin(fc * 0.04) * 0.3 + 0.7;
+    const shieldR = 25 * tierScale;
+    // Shield dome (upper half ellipse)
+    p.noFill();
+    p.stroke(148, 0, 211, shieldPulse * 80);
+    p.strokeWeight(2);
+    p.arc(cx, cy - h * 0.3, shieldR * 2, shieldR * 1.5, Math.PI, 0);
+    // Shimmer particles on dome surface
+    for (let i = 0; i < 5; i++) {
+      const shimAngle = (fc * 0.03 + i * 1.2) % Math.PI;
+      const shimX = cx + Math.cos(shimAngle) * shieldR;
+      const shimY = cy - h * 0.3 - Math.sin(shimAngle) * shieldR * 0.75;
+      p.noStroke();
+      p.fill(200, 100, 255, 150 + Math.sin(fc * 0.1 + i * 2) * 80);
+      p.ellipse(shimX, shimY, 2, 2);
+    }
+    // Encryption hex pattern overlay
+    p.stroke(148, 0, 211, 30);
+    p.strokeWeight(0.5);
+    for (let row = 0; row < 3; row++) {
+      const hy = cy - h * 0.5 + row * 8;
+      p.line(cx - 10, hy, cx + 10, hy);
+    }
+    p.noStroke();
+  }
+}
+
 // ── Day/Night Cycle ─────────────────────────────────────────────────
 // Full cycle every 5 minutes for demo impact
 const DAY_CYCLE_MS = 300_000;
@@ -822,6 +987,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 p.textSize(6);
                 p.text(building.protocol, pos.x, labelY + 1);
               }
+            }
+
+            // ── Sponsor-specific effects ──
+            if (building.isSponsor) {
+              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn);
             }
 
             p.pop();
