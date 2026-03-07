@@ -5,7 +5,7 @@ import {
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
-  ROAD_ROWS, ROAD_COLS,
+  ROAD_ROWS, ROAD_COLS, isArterialCell,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
 
@@ -1485,9 +1485,12 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               const roadChecker = checker ? 6 : 0;
               const sx = pos.x, sy = pos.y;
 
+              const arterial = isArterialCell(gx, gy);
               const fillColor = isIntersection
                 ? [26 + roadChecker, 28 + roadChecker, 40 + roadChecker, 220]
-                : [20 + roadChecker, 24 + roadChecker, 36 + roadChecker, 210];
+                : arterial
+                  ? [26 + roadChecker, 26 + roadChecker, 46 + roadChecker, 215]   // Arterial — darker, major corridors (#1a1a2e)
+                  : [37 + roadChecker, 37 + roadChecker, 64 + roadChecker, 210];  // Collector — lighter, local streets (#252540)
               drawIsoDiamond(pg, sx, sy, TILE_W, TILE_H, fillColor, null);
 
               // Sidewalk borders
@@ -2182,16 +2185,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 }
               }
             } else {
-              // ── City LOD: Small dots (original style, 2x scaled) ──
+              // ── City LOD: Small dots (scaled up for visibility) ──
               const [ncr, ncg, ncb] = hexRgb(ped.color);
+              const ps = ped.size * 1.4; // Enlarged for better visibility
 
               p.fill(ncr, ncg, ncb, 30 * fadeIn);
               p.noStroke();
-              p.ellipse(ped.x, ped.y + bob - 1, ped.size * 8, ped.size * 4);
+              p.ellipse(ped.x, ped.y + bob - 1, ps * 8, ps * 4);
               p.fill(ncr, ncg, ncb, 200 * fadeIn);
-              p.rect(ped.x - ped.size, ped.y + bob - ped.size * 2, ped.size * 2, ped.size * 2);
+              p.rect(ped.x - ps, ped.y + bob - ps * 2, ps * 2, ps * 2);
               p.fill(255, 220, 180, 200 * fadeIn);
-              p.rect(ped.x - ped.size * 0.6, ped.y + bob - ped.size * 3.2, ped.size * 1.2, ped.size * 1.0);
+              p.rect(ped.x - ps * 0.6, ped.y + bob - ps * 3.2, ps * 1.2, ps * 1.0);
             }
           }
         }
@@ -2289,6 +2293,10 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             } else {
               // ── City LOD: Simple dot + glow ──
               p.noStroke();
+
+              // Shadow beneath vehicle
+              p.fill(0, 0, 0, 40);
+              p.ellipse(veh.x, veh.y + 2, s * 1.2, s * 0.4);
 
               // Headlight glow (brighter at night)
               const glowA = 30 + nightGlow * 30;
