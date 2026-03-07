@@ -7,6 +7,24 @@ import {
   NEIGHBORHOOD_STYLES,
 } from '../city/CityEngine';
 
+// ── Character sprite types (Pixel Lab) ──
+const CHARACTER_TYPES = ['business-person', 'developer', 'trader', 'tourist', 'robot', 'farmer'];
+const WALK_DIRECTIONS = ['south', 'south-west', 'west', 'north-west', 'north', 'north-east', 'east', 'south-east'];
+const WALK_FRAME_COUNT = 6;
+
+// ── Environment object definitions (Pixel Lab) ──
+const ENV_OBJECTS = [
+  { id: 'oak-tree', file: 'oak-tree.png', w: 48, h: 64 },
+  { id: 'pine-tree', file: 'pine-tree.png', w: 48, h: 64 },
+  { id: 'cherry-blossom', file: 'cherry-blossom.png', w: 48, h: 48 },
+  { id: 'street-lamp', file: 'street-lamp.png', w: 32, h: 48 },
+  { id: 'bench', file: 'bench.png', w: 32, h: 32 },
+  { id: 'food-cart', file: 'food-cart.png', w: 48, h: 48 },
+];
+
+// Tree sprites for deterministic selection
+const TREE_SPRITES = ['oak-tree', 'pine-tree', 'cherry-blossom'];
+
 // ── Protocol Sprite Loader ──────────────────────────────────────────
 // Each protocol building has a `sprite` key in CityEngine.
 // We attempt to load `/assets/buildings/iso_{key}.png`.
@@ -58,10 +76,43 @@ function buildSpriteMap() {
   // Environment sprites
   for (let v = 0; v < 4; v++) map[`park_${v}`] = `/assets/buildings/iso_park_${v}.png`;
   for (let v = 0; v < 2; v++) map[`streetlamp_${v}`] = `/assets/buildings/iso_streetlamp_${v}.png`;
+
+  // ── Character walk animation sprites (Pixel Lab) ──
+  for (const charType of CHARACTER_TYPES) {
+    for (let d = 0; d < WALK_DIRECTIONS.length; d++) {
+      for (let f = 0; f < WALK_FRAME_COUNT; f++) {
+        const key = `char_${charType}_${d}_${f}`;
+        map[key] = `/assets/characters/${charType}/animations/walk/${WALK_DIRECTIONS[d]}/frame_00${f}.png`;
+      }
+    }
+  }
+
+  // ── Environment object sprites (Pixel Lab) ──
+  for (const obj of ENV_OBJECTS) {
+    map[`env_${obj.id}`] = `/assets/environment/${obj.file}`;
+  }
+
   return map;
 }
 
 const SPRITE_PATHS = buildSpriteMap();
+
+/**
+ * Map a screen-space movement vector (dx, dy) to one of 8 direction indices.
+ * Index mapping: 0=south, 1=south-west, 2=west, 3=north-west,
+ *                4=north, 5=north-east, 6=east, 7=south-east
+ */
+function movementToDirectionIndex(dx, dy) {
+  const angle = Math.atan2(dy, dx); // range: -PI to PI
+  // atan2: right=0, down=PI/2, left=PI/-PI, up=-PI/2
+  // Map: east(0)=6, south-east(PI/4)=7, south(PI/2)=0, south-west(3PI/4)=1,
+  //       west(PI)=2, north-west(-3PI/4)=3, north(-PI/2)=4, north-east(-PI/4)=5
+  // Shift angle so south (PI/2) maps to index 0
+  const shifted = angle - Math.PI / 2; // south=0, east=-PI/2, north=-PI, west=PI/2
+  const normalized = ((shifted % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); // 0 to 2PI
+  const index = Math.round(normalized / (Math.PI / 4)) % 8;
+  return index;
+}
 
 // ── Neighborhood ground tint (stronger, more saturated colors) ─────
 const NEIGHBORHOOD_TINT = {
@@ -1359,33 +1410,88 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
                   [15, 45 * greenPulse, 20, 160],
                   [20, 55, 25, 50]);
-                // Mini tree
+                // Tree sprite (or procedural fallback)
                 if (parkChance > 0.8 && edgeDist === 1) {
-                  const treeY = pos.y - 4;
-                  p.fill(20, 70, 30, 180);
-                  p.noStroke();
-                  p.ellipse(pos.x, treeY, 6, 5);
-                  p.fill(40, 90, 40, 150);
-                  p.ellipse(pos.x, treeY - 2, 4, 3);
+                  if (scale >= 0.5) {
+                    // Deterministic tree type selection
+                    const treeIdx = ((gx * 7 + gy * 13) % 3);
+                    const treeId = TREE_SPRITES[treeIdx];
+                    const treeObj = ENV_OBJECTS.find(o => o.id === treeId);
+                    const treeSprite = getSprite(`env_${treeId}`);
+                    if (treeSprite && treeObj) {
+                      p.image(treeSprite, pos.x - treeObj.w / 2, pos.y - treeObj.h + 8, treeObj.w, treeObj.h);
+                    } else {
+                      // Procedural fallback
+                      const treeY = pos.y - 4;
+                      p.fill(20, 70, 30, 180);
+                      p.noStroke();
+                      p.ellipse(pos.x, treeY, 6, 5);
+                      p.fill(40, 90, 40, 150);
+                      p.ellipse(pos.x, treeY - 2, 4, 3);
+                    }
+                  } else {
+                    // Low zoom — procedural fallback
+                    const treeY = pos.y - 4;
+                    p.fill(20, 70, 30, 180);
+                    p.noStroke();
+                    p.ellipse(pos.x, treeY, 6, 5);
+                    p.fill(40, 90, 40, 150);
+                    p.ellipse(pos.x, treeY - 2, 4, 3);
+                  }
+                }
+                // Bench on park tiles
+                if (parkChance > 0.7 && parkChance <= 0.8 && edgeDist === 1 && scale >= 0.5) {
+                  const benchSprite = getSprite('env_bench');
+                  if (benchSprite) {
+                    p.image(benchSprite, pos.x - 16, pos.y - 24, 32, 32);
+                  }
                 }
               } else {
                 // Concrete boardwalk
                 drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
                   [18 + shoreLight, 22 + shoreLight, 30 + shoreLight, 140],
                   [25, 30, 40, 40]);
-                // Tiny street lamp at corners
+                // Street lamp sprite (or procedural fallback)
                 if ((gx + gy) % 5 === 0 && edgeDist === 1) {
-                  p.fill(255, 200, 100, 100 + dn.night * 100);
-                  p.noStroke();
-                  p.ellipse(pos.x, pos.y - 8, 2, 2);
-                  if (dn.night > 0.2) {
-                    p.fill(255, 200, 100, dn.night * 30);
-                    p.ellipse(pos.x, pos.y - 6, 8, 6);
+                  if (scale >= 0.5) {
+                    const lampSprite = getSprite('env_street-lamp');
+                    if (lampSprite) {
+                      p.image(lampSprite, pos.x - 16, pos.y - 40, 32, 48);
+                    } else {
+                      // Procedural fallback
+                      p.fill(255, 200, 100, 100 + dn.night * 100);
+                      p.noStroke();
+                      p.ellipse(pos.x, pos.y - 8, 2, 2);
+                      if (dn.night > 0.2) {
+                        p.fill(255, 200, 100, dn.night * 30);
+                        p.ellipse(pos.x, pos.y - 6, 8, 6);
+                      }
+                      p.stroke(60, 60, 70, 120);
+                      p.strokeWeight(0.5);
+                      p.line(pos.x, pos.y, pos.x, pos.y - 8);
+                      p.noStroke();
+                    }
+                  } else {
+                    // Procedural fallback at low zoom
+                    p.fill(255, 200, 100, 100 + dn.night * 100);
+                    p.noStroke();
+                    p.ellipse(pos.x, pos.y - 8, 2, 2);
+                    if (dn.night > 0.2) {
+                      p.fill(255, 200, 100, dn.night * 30);
+                      p.ellipse(pos.x, pos.y - 6, 8, 6);
+                    }
+                    p.stroke(60, 60, 70, 120);
+                    p.strokeWeight(0.5);
+                    p.line(pos.x, pos.y, pos.x, pos.y - 8);
+                    p.noStroke();
                   }
-                  p.stroke(60, 60, 70, 120);
-                  p.strokeWeight(0.5);
-                  p.line(pos.x, pos.y, pos.x, pos.y - 8);
-                  p.noStroke();
+                }
+                // Food cart on boardwalk tiles (sparse)
+                if (parkChance > 0.5 && parkChance <= 0.6 && (gx + gy) % 7 === 0 && edgeDist === 1 && scale >= 0.5) {
+                  const cartSprite = getSprite('env_food-cart');
+                  if (cartSprite) {
+                    p.image(cartSprite, pos.x - 24, pos.y - 40, 48, 48);
+                  }
                 }
               }
             } else {
@@ -1788,41 +1894,64 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
 
             if (currentScale >= 0.8) {
-              // ── Street LOD: Detailed pedestrians (8-10px) ──
-              const pt = ped.pedType || { bodyColor: '#888888', headColor: '#fde68a', hasHat: false };
-              const cr = parseInt(pt.bodyColor.slice(1, 3), 16);
-              const cg = parseInt(pt.bodyColor.slice(3, 5), 16);
-              const cb = parseInt(pt.bodyColor.slice(5, 7), 16);
-              const hr = parseInt(pt.headColor.slice(1, 3), 16);
-              const hg = parseInt(pt.headColor.slice(3, 5), 16);
-              const hb = parseInt(pt.headColor.slice(5, 7), 16);
+              // ── Street LOD: Pixel Lab character sprites ──
+              const pt = ped.pedType || { bodyColor: '#888888', headColor: '#fde68a', hasHat: false, charType: 'business-person' };
+              const charType = pt.charType || 'business-person';
 
-              const pedH = 10; // 10px tall at street level
-              const pedW = 4;
+              // Calculate direction index from movement vector
+              const ddx = ped.targetX - ped.x;
+              const ddy = ped.targetY - ped.y;
+              const dirIdx = (ddx === 0 && ddy === 0) ? 0 : movementToDirectionIndex(ddx, ddy);
 
-              // Shadow
-              p.fill(0, 0, 0, 40 * fadeIn);
-              p.noStroke();
-              p.ellipse(ped.x, ped.y + 2, pedW * 2, pedW);
+              // Walk animation frame (offset by ped index for variety)
+              const pedIdx = currentPedestrians.indexOf(ped);
+              const frameIdx = Math.floor(fc / 8 + pedIdx) % WALK_FRAME_COUNT;
 
-              // Legs (2-frame walk cycle)
-              const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
-              p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
-              p.rect(ped.x - 2 + walkPhase, ped.y + bob - 3, 1, 3);
-              p.rect(ped.x + 1 - walkPhase, ped.y + bob - 3, 1, 3);
+              // Try to get the sprite
+              const spriteKey = `char_${charType}_${dirIdx}_${frameIdx}`;
+              const sprite = getSprite(spriteKey);
 
-              // Body
-              p.fill(cr, cg, cb, 220 * fadeIn);
-              p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 3, pedW, pedH - 6);
+              if (sprite) {
+                // Draw character sprite with fade-in alpha
+                p.tint(255, 255 * fadeIn);
+                p.image(sprite, ped.x - 16, ped.y + bob - 28, 32, 32);
+                p.noTint();
+              } else {
+                // Fallback: procedural pedestrian drawing
+                const cr = parseInt(pt.bodyColor.slice(1, 3), 16);
+                const cg = parseInt(pt.bodyColor.slice(3, 5), 16);
+                const cb = parseInt(pt.bodyColor.slice(5, 7), 16);
+                const hr = parseInt(pt.headColor.slice(1, 3), 16);
+                const hg = parseInt(pt.headColor.slice(3, 5), 16);
+                const hb = parseInt(pt.headColor.slice(5, 7), 16);
 
-              // Head
-              p.fill(hr, hg, hb, 220 * fadeIn);
-              p.rect(ped.x - 1.5, ped.y + bob - pedH, 3, 3);
+                const pedH = 10;
+                const pedW = 4;
 
-              // Hat (if type has one)
-              if (pt.hasHat) {
-                p.fill(cr, cg, cb, 200 * fadeIn);
-                p.rect(ped.x - 2, ped.y + bob - pedH - 1, 4, 1);
+                // Shadow
+                p.fill(0, 0, 0, 40 * fadeIn);
+                p.noStroke();
+                p.ellipse(ped.x, ped.y + 2, pedW * 2, pedW);
+
+                // Legs (2-frame walk cycle)
+                const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
+                p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
+                p.rect(ped.x - 2 + walkPhase, ped.y + bob - 3, 1, 3);
+                p.rect(ped.x + 1 - walkPhase, ped.y + bob - 3, 1, 3);
+
+                // Body
+                p.fill(cr, cg, cb, 220 * fadeIn);
+                p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 3, pedW, pedH - 6);
+
+                // Head
+                p.fill(hr, hg, hb, 220 * fadeIn);
+                p.rect(ped.x - 1.5, ped.y + bob - pedH, 3, 3);
+
+                // Hat (if type has one)
+                if (pt.hasHat) {
+                  p.fill(cr, cg, cb, 200 * fadeIn);
+                  p.rect(ped.x - 2, ped.y + bob - pedH - 1, 4, 1);
+                }
               }
             } else {
               // ── City LOD: Small dots (original style) ──

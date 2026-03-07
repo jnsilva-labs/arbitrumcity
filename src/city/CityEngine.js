@@ -252,12 +252,12 @@ let pedestrians = [];
 const MAX_PEDESTRIANS = 500;
 
 const PED_TYPES = [
-  { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false },
-  { id: 'hoodie',   bodyColor: '#7c3aed', headColor: '#fde68a', hasHat: true },
-  { id: 'hardhat',  bodyColor: '#f97316', headColor: '#fde68a', hasHat: true },
-  { id: 'casual',   bodyColor: '#06b6d4', headColor: '#fbbf24', hasHat: false },
-  { id: 'runner',   bodyColor: '#ef4444', headColor: '#fde68a', hasHat: false },
-  { id: 'tourist',  bodyColor: '#22c55e', headColor: '#fbbf24', hasHat: true },
+  { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false, charType: 'business-person' },
+  { id: 'hoodie',   bodyColor: '#7c3aed', headColor: '#fde68a', hasHat: true,  charType: 'developer' },
+  { id: 'hardhat',  bodyColor: '#f97316', headColor: '#fde68a', hasHat: true,  charType: 'trader' },
+  { id: 'casual',   bodyColor: '#06b6d4', headColor: '#fbbf24', hasHat: false, charType: 'tourist' },
+  { id: 'runner',   bodyColor: '#ef4444', headColor: '#fde68a', hasHat: false, charType: 'robot' },
+  { id: 'tourist',  bodyColor: '#22c55e', headColor: '#fbbf24', hasHat: true,  charType: 'farmer' },
 ];
 
 // Vehicle system — cars moving on roads
