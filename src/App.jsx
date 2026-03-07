@@ -242,7 +242,7 @@ export default function App() {
       />
 
       {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
-      <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary>
+      {/* <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary> */}
 
       {/* ── Floating HUD (transparent, over the city) ── */}
       <header

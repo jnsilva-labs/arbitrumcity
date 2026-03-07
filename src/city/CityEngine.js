@@ -71,15 +71,14 @@ const BUILDING_TIERS = {
 };
 
 // ── Metropolis Size Tiers ──
-// targetHeight = canonical pixel height for every building in a tier
-// spriteScale = targetHeight / 32 (backward compat for procedural fallback)
-// No protocol is ever "tiny" — smallest protocol renders at 64px (medium)
+// spriteScale = MULTIPLIER on native sprite dimensions
+// 5x base, dialed back 15%
 export const SIZE_TIERS = {
-  tiny:       { targetHeight: 32,  spriteScale: 1.0,  gridFootprint: [1, 1] },
-  medium:     { targetHeight: 64,  spriteScale: 2.0,  gridFootprint: [1, 1] },
-  large:      { targetHeight: 96,  spriteScale: 3.0,  gridFootprint: [1, 1] },
-  skyscraper: { targetHeight: 160, spriteScale: 5.0,  gridFootprint: [2, 2] },
-  mega:       { targetHeight: 256, spriteScale: 8.0,  gridFootprint: [3, 3] },
+  tiny:       { spriteScale: 3.8,  gridFootprint: [1, 1] },
+  medium:     { spriteScale: 6.8,  gridFootprint: [1, 1] },
+  large:      { spriteScale: 6.0,  gridFootprint: [1, 1] },
+  skyscraper: { spriteScale: 7.6,  gridFootprint: [1, 1] },
+  mega:       { spriteScale: 8.5,  gridFootprint: [1, 1] },
 };
 
 // Sponsor protocols — guaranteed prominence
@@ -153,43 +152,43 @@ export const NEIGHBORHOOD_STYLES = {
 // ---------------------------------------------------------------------------
 export const DISTRICT_ZONING = {
   defi: {
-    // Manhattan CBD — tall, dense, glass/steel
+    // Manhattan CBD — tall, dense, glass/steel — MEGA-capable financial core
     allowedTypes: ['commercial', 'office', 'skyscraper'],
-    sizeWeights: { tiny: 0.05, medium: 0.20, large: 0.35, skyscraper: 0.40 },
+    sizeWeights: { tiny: 0.05, medium: 0.15, large: 0.30, skyscraper: 0.40, mega: 0.10 },
     maxHeight: 'skyscraper',
     cornerPreference: 'skyscraper',
     edgePreference: 'office',
     interiorPreference: 'commercial',
   },
   lending: {
-    // Established financial — uniform cornice line, consistent height
+    // Established financial — uniform cornice line + occasional mega tower
     allowedTypes: ['commercial', 'office'],
-    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.40, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.35, skyscraper: 0.25, mega: 0.05 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'office',
     interiorPreference: 'commercial',
   },
   derivatives: {
-    // Dense commercial strip — mid-high uniform
+    // Dense commercial strip — mid-high with mega anchors
     allowedTypes: ['commercial', 'office'],
-    sizeWeights: { tiny: 0.05, medium: 0.25, large: 0.45, skyscraper: 0.25 },
+    sizeWeights: { tiny: 0.05, medium: 0.20, large: 0.40, skyscraper: 0.28, mega: 0.07 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'commercial',
     interiorPreference: 'commercial',
   },
   options: {
-    // Trading floor cluster — mid-rise uniform
+    // Trading floor cluster — mid-rise with some tall landmarks
     allowedTypes: ['commercial', 'office'],
-    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.35, skyscraper: 0.15 },
+    sizeWeights: { tiny: 0.12, medium: 0.30, large: 0.35, skyscraper: 0.18, mega: 0.05 },
     maxHeight: 'office',
     cornerPreference: 'office',
     edgePreference: 'commercial',
     interiorPreference: 'commercial',
   },
   yield: {
-    // Garden district — low-rise, open, green gaps
+    // Garden district — low-rise, open, green gaps (no mega)
     allowedTypes: ['residential', 'commercial'],
     sizeWeights: { tiny: 0.50, medium: 0.30, large: 0.15, skyscraper: 0.05 },
     maxHeight: 'commercial',
@@ -198,9 +197,9 @@ export const DISTRICT_ZONING = {
     interiorPreference: 'residential',
   },
   bridge: {
-    // Port authority — warehouses + terminals + some tall
+    // Port authority — warehouses + terminals + mega gateway tower
     allowedTypes: ['commercial', 'office', 'skyscraper'],
-    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.35, skyscraper: 0.25 },
+    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.33, skyscraper: 0.25, mega: 0.07 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'commercial',
@@ -209,25 +208,25 @@ export const DISTRICT_ZONING = {
   gaming: {
     // Entertainment district — mixed, colorful, variety
     allowedTypes: ['residential', 'commercial', 'office'],
-    sizeWeights: { tiny: 0.25, medium: 0.35, large: 0.25, skyscraper: 0.15 },
+    sizeWeights: { tiny: 0.22, medium: 0.32, large: 0.25, skyscraper: 0.16, mega: 0.05 },
     maxHeight: 'office',
     cornerPreference: 'commercial',
     edgePreference: 'commercial',
     interiorPreference: 'residential',
   },
   infra: {
-    // Data center campus — large footprint, uniform
+    // Data center campus — large footprint + mega datacenter towers
     allowedTypes: ['office', 'commercial'],
-    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.40, skyscraper: 0.25 },
+    sizeWeights: { tiny: 0.08, medium: 0.22, large: 0.35, skyscraper: 0.27, mega: 0.08 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'office',
     interiorPreference: 'commercial',
   },
   rwa: {
-    // Institutional boulevard — imposing facades
+    // Institutional boulevard — imposing facades + mega treasury
     allowedTypes: ['office', 'commercial'],
-    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.40, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.08, medium: 0.25, large: 0.37, skyscraper: 0.24, mega: 0.06 },
     maxHeight: 'office',
     cornerPreference: 'office',
     edgePreference: 'office',
@@ -236,52 +235,52 @@ export const DISTRICT_ZONING = {
   governance: {
     // Capitol hill — central landmark, radiating
     allowedTypes: ['office', 'commercial'],
-    sizeWeights: { tiny: 0.15, medium: 0.30, large: 0.35, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.12, medium: 0.25, large: 0.33, skyscraper: 0.24, mega: 0.06 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'office',
     interiorPreference: 'commercial',
   },
   staking: {
-    // Staking district — mid-rise institutional
+    // Staking district — mid-rise institutional + mega vault towers
     allowedTypes: ['commercial', 'office'],
-    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.30, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.12, medium: 0.30, large: 0.28, skyscraper: 0.24, mega: 0.06 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'commercial',
     interiorPreference: 'commercial',
   },
   aggregator: {
-    // Commercial strip — neon-lit variety
+    // Commercial strip — neon-lit variety + mega exchange
     allowedTypes: ['commercial', 'office'],
-    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.30, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.12, medium: 0.30, large: 0.28, skyscraper: 0.24, mega: 0.06 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'commercial',
     interiorPreference: 'commercial',
   },
   social: {
-    // Social hub — vibrant mixed use
+    // Social hub — vibrant mixed use + occasional mega tower
     allowedTypes: ['commercial', 'office', 'residential'],
-    sizeWeights: { tiny: 0.20, medium: 0.35, large: 0.25, skyscraper: 0.20 },
+    sizeWeights: { tiny: 0.18, medium: 0.30, large: 0.25, skyscraper: 0.22, mega: 0.05 },
     maxHeight: 'skyscraper',
     cornerPreference: 'office',
     edgePreference: 'commercial',
     interiorPreference: 'residential',
   },
   ai: {
-    // AI campus — modern research park
+    // AI campus — modern research park + mega research tower
     allowedTypes: ['office', 'commercial'],
-    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.35, skyscraper: 0.25 },
+    sizeWeights: { tiny: 0.08, medium: 0.25, large: 0.32, skyscraper: 0.27, mega: 0.08 },
     maxHeight: 'skyscraper',
     cornerPreference: 'skyscraper',
     edgePreference: 'office',
     interiorPreference: 'commercial',
   },
   perps: {
-    // Perpetuals trading — financial intensity
+    // Perpetuals trading — financial intensity + mega exchange tower
     allowedTypes: ['commercial', 'office', 'skyscraper'],
-    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.35, skyscraper: 0.30 },
+    sizeWeights: { tiny: 0.08, medium: 0.20, large: 0.30, skyscraper: 0.32, mega: 0.10 },
     maxHeight: 'skyscraper',
     cornerPreference: 'skyscraper',
     edgePreference: 'office',
@@ -448,7 +447,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'BUIDL',       type: 'skyscraper', gridX: 13, gridY: 33, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'buidl' },
   { protocol: 'OpenEden',    type: 'commercial', gridX: 21, gridY: 37, tint: [0, 200, 100],    sector: 'rwa',    sprite: 'openeden' },
   { protocol: 'Centrifuge',  type: 'office',     gridX: 27, gridY: 32, tint: [207, 179, 0],    sector: 'rwa',    sprite: 'centrifuge' },
-  { protocol: 'Maple',       type: 'commercial', gridX: 32, gridY: 38, tint: [180, 60, 60],    sector: 'lending', sprite: 'maple' },
+  { protocol: 'Maple',       type: 'commercial', gridX: 32, gridY: 38, tint: [180, 60, 60],    sector: 'rwa',     sprite: 'maple' },
   { protocol: 'Frax',        type: 'office',     gridX: 7,  gridY: 39, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'frax' },
   { protocol: 'Overnight',   type: 'commercial', gridX: 25, gridY: 39, tint: [28, 76, 246],    sector: 'rwa',    sprite: 'overnight' },
   { protocol: 'Ethena',      type: 'office',     gridX: 18, gridY: 35, tint: [0, 0, 0],        sector: 'rwa',    sprite: 'ethena_sky' },
@@ -545,6 +544,62 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Treasury',         type: 'office',     gridX: 15, gridY: 35, tint: [218, 165, 32],  sector: 'rwa',        sprite: 'rwa_themed_treasury' },
   // Note: Remaining null sprites will use procedural fallback rendering
 ];
+
+// ── Protocol Campus Buildings ──────────────────────────────────────────────
+// Secondary buildings near major protocols, using _sky and _mega variant sprites.
+// Like corporate campuses — major companies have multiple nearby buildings.
+// This ensures every _sky and _mega variant sprite is used in the city.
+const CAMPUS_BUILDINGS = [
+  // _sky variants — tall skyscraper-style annexes near parent protocols
+  { parent: 'Aave',         sprite: 'aave_sky',          dx: 2,  dy: 1,  sizeTier: 'large',      sector: 'lending' },
+  { parent: 'Arbitrum DAO', sprite: 'arbitrum_dao_sky',   dx: -2, dy: -1, sizeTier: 'large',      sector: 'governance' },
+  { parent: 'Camelot',      sprite: 'camelot_sky',        dx: -2, dy: 1,  sizeTier: 'large',      sector: 'defi' },
+  { parent: 'Chainlink',    sprite: 'chainlink_sky',      dx: 2,  dy: -1, sizeTier: 'large',      sector: 'infra' },
+  { parent: 'Compound',     sprite: 'compound_sky',       dx: -2, dy: 1,  sizeTier: 'large',      sector: 'lending' },
+  { parent: 'dYdX',         sprite: 'dydx_sky',           dx: 2,  dy: 1,  sizeTier: 'large',      sector: 'perps' },
+  { parent: 'EigenLayer',   sprite: 'eigenlayer_sky',     dx: -2, dy: 1,  sizeTier: 'large',      sector: 'staking' },
+  { parent: 'Hyperliquid',  sprite: 'hyperliquid_sky',    dx: 2,  dy: -1, sizeTier: 'large',      sector: 'perps' },
+  { parent: 'Lido',         sprite: 'lido_sky',           dx: -2, dy: 1,  sizeTier: 'large',      sector: 'staking' },
+  { parent: 'Pendle',       sprite: 'pendle_sky',         dx: 2,  dy: 1,  sizeTier: 'large',      sector: 'yield' },
+  { parent: 'Stargate',     sprite: 'stargate_sky',       dx: -2, dy: -1, sizeTier: 'large',      sector: 'bridge' },
+  { parent: 'Uniswap',      sprite: 'uniswap_sky',        dx: 2,  dy: -1, sizeTier: 'large',      sector: 'defi' },
+  // _mega variants — sponsor campus annexes (rendered at skyscraper scale)
+  { parent: 'Alchemy',          sprite: 'alchemy_mega',    dx: -2, dy: 1,  sizeTier: 'skyscraper', sector: 'infra' },
+  { parent: 'Dune',             sprite: 'dune_mega',       dx: 2,  dy: 1,  sizeTier: 'skyscraper', sector: 'infra' },
+  { parent: 'Fhenix',           sprite: 'fhenix_mega',     dx: -2, dy: -1, sizeTier: 'skyscraper', sector: 'options' },
+  { parent: 'GMX',              sprite: 'gmx_mega',        dx: -2, dy: 1,  sizeTier: 'skyscraper', sector: 'derivatives' },
+  { parent: 'LayerZero',        sprite: 'layerzero_mega',  dx: 2,  dy: 1,  sizeTier: 'skyscraper', sector: 'bridge' },
+  { parent: 'Robinhood Chain',  sprite: 'robinhood_mega',  dx: -2, dy: 1,  sizeTier: 'skyscraper', sector: 'rwa' },
+];
+
+// Generic district sprites — used as filler variety in matching districts
+const GENERIC_DISTRICT_SPRITES = {
+  bridge: 'bridge_generic',
+  derivatives: 'derivatives_generic',
+  options: 'options_generic',
+  governance: 'governance_generic',
+  lending: 'lending_generic',
+  yield: 'yield_generic',
+  staking: 'staking_generic',
+  gaming: 'gaming_generic',
+  rwa: 'rwa_generic',
+  aggregator: 'aggregator_generic',
+  social: 'bridge_generic',      // Social uses bridge generic (closest match)
+  ai: 'governance_generic',      // AI uses governance generic (institutional look)
+  perps: 'derivatives_generic',  // Perps uses derivatives generic (trading)
+};
+
+// Old building sprites — mixed into filler pool for skyline variety
+// These are TALL (building_skyscraper_a = 64×256px!) and add visual depth
+const OLD_FILLER_SPRITES = {
+  tiny: ['old_residential_a', 'old_residential_b'],
+  medium: ['old_commercial_a', 'old_commercial_b'],
+  large: ['old_office_a', 'old_office_b'],
+  skyscraper: ['old_skyscraper_a'],
+};
+
+// Generic fallback sprites for additional infill variety
+const GENERIC_FALLBACK_SPRITES = ['residential_a', 'commercial_a', 'office_a', 'skyscraper_a', 'damaged'];
 
 // ---------------------------------------------------------------------------
 // State
@@ -1459,11 +1514,58 @@ function hasAdjacentResidential(gx, gy) {
 // Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
+  // Minimum grid-cell spacing between large buildings (prevents visual overlap at high spriteScale)
+  const TIER_MIN_SPACING = { mega: 6, skyscraper: 4, large: 3, medium: 2, tiny: 1 };
+
+  // Track placed protocol positions for spacing enforcement
+  const placedProtocols = []; // { gx, gy, tier }
+
+  function findSpacedCell(startGx, startGy, tier, sector) {
+    const minDist = TIER_MIN_SPACING[tier] || 1;
+    // Check if start position has enough spacing from already-placed large buildings
+    const isTooClose = (cx, cy) => {
+      for (const placed of placedProtocols) {
+        const placedMinDist = TIER_MIN_SPACING[placed.tier] || 1;
+        const requiredDist = Math.max(minDist, placedMinDist);
+        const dist = Math.abs(cx - placed.gx) + Math.abs(cy - placed.gy); // Manhattan
+        if (dist < requiredDist) return true;
+      }
+      return false;
+    };
+    // Try original position first
+    if (!isRoadCell(startGx, startGy) && !grid[startGy * GRID_COLS + startGx] && !isTooClose(startGx, startGy)) {
+      return { gx: startGx, gy: startGy };
+    }
+    // Spiral outward to find a valid spaced cell (stay in same neighborhood)
+    for (let r = 1; r <= 10; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          const nx = startGx + dx, ny = startGy + dy;
+          if (nx < 0 || nx >= GRID_COLS || ny < 0 || ny >= GRID_ROWS) continue;
+          if (isRoadCell(nx, ny) || grid[ny * GRID_COLS + nx]) continue;
+          if (isTooClose(nx, ny)) continue;
+          return { gx: nx, gy: ny };
+        }
+      }
+    }
+    // Fallback: just avoid roads
+    if (isRoadCell(startGx, startGy)) {
+      return findNearestValidCell(startGx, startGy);
+    }
+    return { gx: startGx, gy: startGy };
+  }
+
   // Phase 1: Place all protocol buildings (sponsors first for priority)
   const sortedProtos = [...PROTOCOL_BUILDINGS].sort((a, b) => {
     const aS = a.isSponsor || SPONSORS.includes(a.protocol) ? 1 : 0;
     const bS = b.isSponsor || SPONSORS.includes(b.protocol) ? 1 : 0;
-    return bS - aS; // Sponsors placed first
+    if (bS !== aS) return bS - aS; // Sponsors placed first
+    // Then by tier importance
+    const tierOrder = { mega: 4, skyscraper: 3, large: 2, medium: 1, tiny: 0 };
+    const aT = tierOrder[PROTOCOL_TIER_MAP[a.protocol] || 'medium'] || 0;
+    const bT = tierOrder[PROTOCOL_TIER_MAP[b.protocol] || 'medium'] || 0;
+    return bT - aT; // Biggest tiers placed first
   });
 
   for (const proto of sortedProtos) {
@@ -1471,14 +1573,10 @@ function initCity() {
     const importanceScore = calculateImportanceScore(proto.protocol, isSponsor);
     const sizeTier = PROTOCOL_TIER_MAP[proto.protocol] || 'medium';
 
-    // Auto-shift buildings off road cells
-    let gx = proto.gridX;
-    let gy = proto.gridY;
-    if (isRoadCell(gx, gy)) {
-      const shifted = findNearestValidCell(gx, gy);
-      gx = shifted.gx;
-      gy = shifted.gy;
-    }
+    // Find a cell that respects spacing from other large buildings
+    const placed = findSpacedCell(proto.gridX, proto.gridY, sizeTier, proto.sector);
+    let gx = placed.gx;
+    let gy = placed.gy;
 
     // Skip if cell is already occupied (shouldn't happen, but safety check)
     if (grid[gy * GRID_COLS + gx]) continue;
@@ -1507,6 +1605,7 @@ function initCity() {
 
     grid[gy * GRID_COLS + gx] = building;
     buildings.push(building);
+    placedProtocols.push({ gx, gy, tier: sizeTier });
 
     // Register multi-cell footprint for skyscraper (2×2) and mega (3×3)
     const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
@@ -1517,6 +1616,71 @@ function initCity() {
           const fx = gx + dx, fy = gy + dy;
           if (fx < GRID_COLS && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
             grid[fy * GRID_COLS + fx] = building; // same building ref
+          }
+        }
+      }
+    }
+  }
+
+  // Phase 1.5: Place campus buildings — _sky and _mega variant annexes near parent protocols
+  // This ensures every _sky and _mega sprite variant is used in the city
+  const parentLookup = {};
+  for (const b of buildings) {
+    if (b.protocol) parentLookup[b.protocol] = b;
+  }
+  for (const campus of CAMPUS_BUILDINGS) {
+    const parentBuilding = parentLookup[campus.parent];
+    if (!parentBuilding) continue;
+
+    let gx = parentBuilding.gridX + campus.dx;
+    let gy = parentBuilding.gridY + campus.dy;
+    // Clamp to grid
+    gx = Math.max(0, Math.min(GRID_COLS - 1, gx));
+    gy = Math.max(0, Math.min(GRID_ROWS - 1, gy));
+    // Shift off roads
+    if (isRoadCell(gx, gy)) {
+      const shifted = findNearestValidCell(gx, gy);
+      gx = shifted.gx;
+      gy = shifted.gy;
+    }
+    // Skip if occupied
+    if (grid[gy * GRID_COLS + gx]) continue;
+
+    const building = {
+      id: `campus-${campus.parent}-${campus.sprite}`,
+      gridX: gx,
+      gridY: gy,
+      type: campus.sizeTier === 'skyscraper' ? 'skyscraper' : 'office',
+      tint: [...(parentBuilding.tint || [180, 180, 200])],
+      txCount: 0,
+      gasPrice: 0,
+      spawnTime: Date.now() - Math.random() * 10000,
+      isDamaged: false,
+      damageTime: null,
+      variant: Math.floor(Math.random() * 4),
+      protocol: `${campus.parent} Annex`,
+      permanent: true,
+      activity: 0.1 + Math.random() * 0.2,
+      sector: campus.sector,
+      sprite: campus.sprite,
+      isSponsor: false,
+      importanceScore: parentBuilding.importanceScore * 0.5,
+      sizeTier: campus.sizeTier,
+    };
+
+    grid[gy * GRID_COLS + gx] = building;
+    buildings.push(building);
+    placedProtocols.push({ gx, gy, tier: campus.sizeTier });
+
+    // Register multi-cell footprint
+    const [fw, fh] = SIZE_TIERS[campus.sizeTier].gridFootprint;
+    if (fw > 1 || fh > 1) {
+      for (let dy = 0; dy < fh; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const fx = gx + dx, fy = gy + dy;
+          if (fx < GRID_COLS && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
+            grid[fy * GRID_COLS + fx] = building;
           }
         }
       }
@@ -1581,13 +1745,14 @@ function initCity() {
   // 4. Sprite selected by neighborhood + tier (intentional, not random)
   // 5. No skyscraper adjacent to residential (transition zone)
 
-  // Build list of valid cells (not road, not sidewalk, not reserved, not occupied)
+  // Build list of valid cells (not road, not reserved, not occupied)
   const validFillerCells = [];
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
       const cellIdx = gy * GRID_COLS + gx;
       if (grid[cellIdx]) continue;
       if (reservedCells.has(cellIdx)) continue;
+      if (isRoadCell(gx, gy)) continue;
       validFillerCells.push({ gx, gy });
     }
   }
@@ -1599,45 +1764,32 @@ function initCity() {
     return dA - dB;
   });
 
-  const MAX_FILLERS = 300;  // Sparse accent buildings — protocols dominate
+  const MAX_FILLERS = 0;  // Phase 1: protocols only — no fillers until scale approved
   let fillerCount = 0;
-  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
+  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4, mega: 4 };
   const usedSpritesNearby = new Map();  // Track sprites to prevent adjacent duplicates
 
   for (const cell of validFillerCells) {
     if (fillerCount >= MAX_FILLERS) break;
     const { gx, gy } = cell;
 
-    // Adaptive spacing: tiny/medium = 1 cell, large/skyscraper = 2 cells
-    // First pass check with 1-cell spacing (minimum for all buildings)
-    let tooClose = false;
+    // Skip cells already occupied by multi-cell footprints
+    if (grid[gy * GRID_COLS + gx]) continue;
+
+    // Sponsor prominence: no large/skyscraper fillers directly adjacent to sponsors
+    // Small fillers OK — they frame the sponsor like an urban plaza
+    let adjacentSponsor = false;
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         if (dx === 0 && dy === 0) continue;
         const nx = gx + dx, ny = gy + dy;
         if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-          if (grid[ny * GRID_COLS + nx]) { tooClose = true; break; }
+          const nb = grid[ny * GRID_COLS + nx];
+          if (nb && nb.isSponsor) { adjacentSponsor = true; break; }
         }
       }
-      if (tooClose) break;
+      if (adjacentSponsor) break;
     }
-    if (tooClose) continue;
-
-    // Protocol prominence: maintain 3-cell clear zone around protocol buildings
-    // Generous breathing room — space fills with trees, parks, pedestrians
-    let nearProtocol = false;
-    for (let dx = -3; dx <= 3; dx++) {
-      for (let dy = -3; dy <= 3; dy++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = gx + dx, ny = gy + dy;
-        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-          const neighbor = grid[ny * GRID_COLS + nx];
-          if (neighbor && neighbor.protocol) { nearProtocol = true; break; }
-        }
-      }
-      if (nearProtocol) break;
-    }
-    if (nearProtocol) continue;
 
     const neighborhood = getNeighborhoodForCell(gx, gy);
     if (!neighborhood) continue;
@@ -1652,8 +1804,22 @@ function initCity() {
     else if (plotPos === 'edge') preferredType = zoning.edgePreference;
     else preferredType = zoning.interiorPreference;
 
-    // Fillers are always tiny (32px) — protocols dominate the skyline
-    const sizeTier = 'tiny';
+    // Determine size tier from zoning weights — varied heights create skyline
+    const roll = Math.random();
+    let cumulative = 0;
+    let sizeTier = 'tiny';
+    for (const [tier, weight] of Object.entries(zoning.sizeWeights)) {
+      cumulative += weight;
+      if (roll < cumulative) { sizeTier = tier; break; }
+    }
+
+    // Apply skyline gradient constraint
+    sizeTier = clampTierToSkyline(sizeTier, gx, gy);
+
+    // Sponsor prominence: cap fillers near sponsors so sponsors tower above
+    if (adjacentSponsor && (sizeTier === 'mega' || sizeTier === 'skyscraper' || sizeTier === 'large')) {
+      sizeTier = 'medium';  // Small shops frame the sponsor like an urban plaza
+    }
 
     // Map size tier to building type
     let type = preferredType;
@@ -1667,52 +1833,47 @@ function initCity() {
     }
 
     // Large/skyscraper buildings need 2-cell spacing (more breathing room)
-    if (sizeTier === 'large' || sizeTier === 'skyscraper') {
-      let tooCloseForLarge = false;
-      for (let dx = -2; dx <= 2; dx++) {
-        for (let dy = -2; dy <= 2; dy++) {
-          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue; // Already checked
-          const nx = gx + dx, ny = gy + dy;
-          if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-            if (grid[ny * GRID_COLS + nx]) { tooCloseForLarge = true; break; }
-          }
-        }
-        if (tooCloseForLarge) break;
-      }
-      if (tooCloseForLarge) {
-        // Downgrade to medium instead of skipping entirely
-        sizeTier = 'medium';
-        type = preferredType === 'skyscraper' ? 'commercial' : preferredType;
-        if (!zoning.allowedTypes.includes(type)) type = zoning.allowedTypes[0];
-      }
-    }
-
-    // Transition zone: no skyscraper adjacent to residential
-    if ((type === 'skyscraper' || sizeTier === 'skyscraper') && hasAdjacentResidential(gx, gy)) {
-      sizeTier = 'large';
-      type = 'office';
-    }
-
-    // Skyscrapers take 2x2 footprint — check all 4 cells
-    if (sizeTier === 'skyscraper') {
-      let canPlace2x2 = true;
-      for (let dx2 = 0; dx2 <= 1; dx2++) {
-        for (let dy2 = 0; dy2 <= 1; dy2++) {
+    // Multi-cell footprint check: mega=3x3, skyscraper=2x2, large=2x2
+    if (sizeTier === 'mega' || sizeTier === 'skyscraper') {
+      const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
+      let canPlaceMulti = true;
+      for (let dx2 = 0; dx2 < fw; dx2++) {
+        for (let dy2 = 0; dy2 < fh; dy2++) {
           const cx = gx + dx2, cy = gy + dy2;
-          if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlace2x2 = false; break; }
-          if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlace2x2 = false; break; }
-          if (grid[cy * GRID_COLS + cx]) { canPlace2x2 = false; break; }
-          if (reservedCells.has(cy * GRID_COLS + cx)) { canPlace2x2 = false; break; }
+          if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlaceMulti = false; break; }
+          if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlaceMulti = false; break; }
+          if (grid[cy * GRID_COLS + cx]) { canPlaceMulti = false; break; }
+          if (reservedCells.has(cy * GRID_COLS + cx)) { canPlaceMulti = false; break; }
         }
-        if (!canPlace2x2) break;
+        if (!canPlaceMulti) break;
       }
-      if (!canPlace2x2) {
-        sizeTier = 'large';
-        type = 'office';
+      if (!canPlaceMulti) {
+        // Downgrade: mega→skyscraper→large
+        if (sizeTier === 'mega') {
+          sizeTier = 'skyscraper';
+          type = 'skyscraper';
+          // Re-check 2x2 for skyscraper
+          let canPlace2x2 = true;
+          for (let dx2 = 0; dx2 < 2; dx2++) {
+            for (let dy2 = 0; dy2 < 2; dy2++) {
+              const cx = gx + dx2, cy = gy + dy2;
+              if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlace2x2 = false; break; }
+              if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlace2x2 = false; break; }
+              if (grid[cy * GRID_COLS + cx]) { canPlace2x2 = false; break; }
+              if (reservedCells.has(cy * GRID_COLS + cx)) { canPlace2x2 = false; break; }
+            }
+            if (!canPlace2x2) break;
+          }
+          if (!canPlace2x2) { sizeTier = 'large'; type = 'office'; }
+        } else {
+          sizeTier = 'large';
+          type = 'office';
+        }
       }
     }
 
     // Select sprite: maximize variety — no two adjacent buildings share same sprite
+    // Mix in generic district sprites, old building sprites, and neighborhood variants
     const variantCount = tierVariantCounts[sizeTier] || 8;
     // Check actual neighboring cells (not grid chunks) for used sprites
     const usedNearby = new Set();
@@ -1726,19 +1887,33 @@ function initCity() {
         }
       }
     }
-    // Round-robin through all variants, picking first unused by neighbors
-    // Use position-based seed for deterministic variety (not pure random)
-    const positionSeed = (gx * 7 + gy * 13) % variantCount;
-    let variantIdx = positionSeed;
-    for (let attempt = 0; attempt < variantCount; attempt++) {
-      const candidate = (positionSeed + attempt) % variantCount;
-      const candidateKey = `${neighborhood.id}_${sizeTier}_${candidate}`;
-      if (!usedNearby.has(candidateKey)) {
-        variantIdx = candidate;
-        break;
+
+    // Sprite selection: 10% generic district, 12% old building, 78% neighborhood variant
+    const spriteRoll = Math.random();
+    let spriteKey;
+
+    if (spriteRoll < 0.10 && GENERIC_DISTRICT_SPRITES[neighborhood.id]) {
+      // Use generic district sprite (e.g., bridge_generic, derivatives_generic)
+      spriteKey = GENERIC_DISTRICT_SPRITES[neighborhood.id];
+    } else if (spriteRoll < 0.22 && OLD_FILLER_SPRITES[sizeTier]) {
+      // Use old building sprite — tall originals add skyline depth
+      const oldPool = OLD_FILLER_SPRITES[sizeTier];
+      const oldIdx = (gx * 11 + gy * 7) % oldPool.length;
+      spriteKey = oldPool[oldIdx];
+    } else {
+      // Standard neighborhood variant
+      const positionSeed = (gx * 7 + gy * 13) % variantCount;
+      let variantIdx = positionSeed;
+      for (let attempt = 0; attempt < variantCount; attempt++) {
+        const candidate = (positionSeed + attempt) % variantCount;
+        const candidateKey = `${neighborhood.id}_${sizeTier}_${candidate}`;
+        if (!usedNearby.has(candidateKey)) {
+          variantIdx = candidate;
+          break;
+        }
       }
+      spriteKey = `${neighborhood.id}_${sizeTier}_${variantIdx}`;
     }
-    const spriteKey = `${neighborhood.id}_${sizeTier}_${variantIdx}`;
 
     const nColor = neighborhood.color;
     const baseTint = hexToRgb(nColor);
@@ -1770,12 +1945,16 @@ function initCity() {
 
     grid[gy * GRID_COLS + gx] = building;
 
-    // Mark 2x2 footprint for skyscrapers
-    if (sizeTier === 'skyscraper') {
-      for (let dx2 = 0; dx2 <= 1; dx2++) {
-        for (let dy2 = 0; dy2 <= 1; dy2++) {
+    // Mark multi-cell footprint: mega=3x3, skyscraper=2x2
+    if (sizeTier === 'skyscraper' || sizeTier === 'mega') {
+      const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
+      for (let dx2 = 0; dx2 < fw; dx2++) {
+        for (let dy2 = 0; dy2 < fh; dy2++) {
           if (dx2 === 0 && dy2 === 0) continue;
-          grid[(gy + dy2) * GRID_COLS + (gx + dx2)] = building;
+          const fx = gx + dx2, fy = gy + dy2;
+          if (fx < GRID_COLS && fy < GRID_ROWS) {
+            grid[fy * GRID_COLS + fx] = building;
+          }
         }
       }
     }
@@ -1784,8 +1963,79 @@ function initCity() {
     fillerCount++;
   }
 
-  // Phase 4: REMOVED — space freed for urban life (parks, trees, pedestrian plazas)
-  // Street furniture and greenery render in CityCanvas ground buffer instead
+  // Phase 4: Light infill — small shops and row houses in remaining gaps
+  // Phase 1: disabled until scale approved
+  const MAX_INFILL = 0;
+  let infillCount = 0;
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      if (infillCount >= MAX_INFILL) break;
+      const cellIdx = gy * GRID_COLS + gx;
+      if (grid[cellIdx]) continue;
+      if (isRoadCell(gx, gy)) continue;
+
+      const neighborhood = getNeighborhoodForCell(gx, gy);
+      if (!neighborhood) continue;
+
+      // Dense packing: infill everywhere — protocol buildings are already tall enough to stand out
+
+      const zoning = DISTRICT_ZONING[neighborhood.id];
+      if (!zoning) continue;
+
+      const infillType = zoning.allowedTypes.includes('residential') ? 'residential' : zoning.allowedTypes[0];
+      const nColor = neighborhood.color;
+      const baseTint = hexToRgb(nColor);
+      const infillBoost = 20 + Math.floor(Math.random() * 40);
+      const tint = baseTint.map(c => Math.max(40, Math.min(255, c + infillBoost + Math.floor(Math.random() * 50 - 25))));
+      // 20% chance of medium-sized infill for variety
+      const useMedium = (gx + gy) % 5 === 0;
+      const infillTier = useMedium ? 'medium' : 'tiny';
+      const infillVariantCount = useMedium ? 6 : 8;
+      const variantIdx = (gx * 11 + gy * 17) % infillVariantCount;
+
+      // Infill sprite: 8% generic fallback, 10% old building, 82% standard
+      const infillSpriteRoll = Math.random();
+      let infillSprite;
+      if (infillSpriteRoll < 0.08) {
+        // Generic fallback (residential_a, commercial_a, office_a, etc.)
+        infillSprite = GENERIC_FALLBACK_SPRITES[(gx * 3 + gy * 5) % GENERIC_FALLBACK_SPRITES.length];
+      } else if (infillSpriteRoll < 0.18 && OLD_FILLER_SPRITES[infillTier]) {
+        // Old building sprite for variety
+        const pool = OLD_FILLER_SPRITES[infillTier];
+        infillSprite = pool[(gx * 7 + gy * 3) % pool.length];
+      } else {
+        infillSprite = `${neighborhood.id}_${infillTier}_${variantIdx}`;
+      }
+
+      const building = {
+        id: `infill-${gx}-${gy}`,
+        gridX: gx,
+        gridY: gy,
+        type: infillType,
+        tint,
+        txCount: 0,
+        gasPrice: 0,
+        spawnTime: Date.now() - Math.random() * 10000,
+        isDamaged: false,
+        damageTime: null,
+        variant: Math.floor(Math.random() * 4),
+        protocol: null,
+        permanent: false,
+        activity: Math.random() * 0.1,
+        sector: neighborhood.id,
+        sprite: infillSprite,
+        isSponsor: false,
+        importanceScore: 0,
+        sizeTier: infillTier,
+      };
+
+      grid[cellIdx] = building;
+      buildings.push(building);
+      infillCount++;
+    }
+    if (infillCount >= MAX_INFILL) break;
+  }
+  fillerCount += infillCount;
 
   // ── AUDIT: Road collision check ──
   const occupied = new Set();

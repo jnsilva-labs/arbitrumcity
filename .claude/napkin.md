@@ -114,6 +114,8 @@
 | 2026-03-07 | user | Empty white border around city map | Expanded grid, reduced OUTSKIRT, filled with terrain |
 | 2026-03-07 | user | Neighborhoods all look same — same sprites repeated | Position-based seed + 2-cell neighbor dedup |
 | 2026-03-07 | user | Sprite generation without city planning thought | ALWAYS think like a city planner — geography, color, adjacency, purpose |
+| 2026-03-07 | self | Medium tier 1.3x on 64px sprite = 83px, invisible at zoomed-out scale | Medium protocols need 1.6x+ to be visible on full city view. Small % changes in spriteScale have huge zoomed-out visual impact |
+| 2026-03-07 | user | "Everything is miniature" after 20% sponsor reduction | Sponsors at 96×128 native dominate visually. A 20% reduction + unchanged small protocols makes contrast feel extreme. Always bump smaller tiers when reducing big ones |
 
 ## User Preferences
 - Wants HIGHEST quality pixel art — reference eBoy, Waneella, Fool style

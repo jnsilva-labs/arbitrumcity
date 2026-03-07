@@ -92,8 +92,14 @@ function buildSpriteMap() {
     // Perps
     'level', 'woofi', 'cap_finance', 'rysk', 'ostium',
     'sperax', 'kerneldao', 'centrifuge', 'plutus', 'aura',
-    // Skyscraper tier (_sky suffix sprites)
+    // Skyscraper tier (_sky suffix sprites — 48×48 variants)
     'across_sky',
+    'aave_sky', 'arbitrum_dao_sky', 'camelot_sky', 'chainlink_sky',
+    'compound_sky', 'dydx_sky', 'eigenlayer_sky', 'hyperliquid_sky',
+    'lido_sky', 'pendle_sky', 'stargate_sky', 'uniswap_sky',
+    // Mega variants (64×64 — sponsor close-up views)
+    'alchemy_mega', 'dune_mega', 'fhenix_mega', 'gmx_mega',
+    'layerzero_mega', 'robinhood_mega',
     // Generic category sprites (kept for filler fallback)
     'bridge_generic', 'derivatives_generic', 'options_generic', 'governance_generic',
     'lending_generic', 'yield_generic', 'staking_generic', 'gaming_generic',
@@ -112,19 +118,33 @@ function buildSpriteMap() {
   }
   // Neighborhood-specific building sprites (generated)
   const neighborhoods = ['defi', 'lending', 'derivatives', 'options', 'yield', 'bridge', 'gaming', 'infra', 'rwa', 'governance', 'staking', 'aggregator'];
+  // Neighborhoods without their own sprite files — map to visually similar districts
+  const neighborhoodAlias = { perps: 'derivatives', social: 'governance', ai: 'infra' };
+  const allNeighborhoods = [...neighborhoods, ...Object.keys(neighborhoodAlias)];
   const tierVariants = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
-  for (const nid of neighborhoods) {
+  for (const nid of allNeighborhoods) {
+    const spriteNid = neighborhoodAlias[nid] || nid; // Use alias for file path if no own sprites
     for (const [tier, count] of Object.entries(tierVariants)) {
       for (let v = 0; v < count; v++) {
         const key = `${nid}_${tier}_${v}`;
-        map[key] = `/assets/buildings/iso_${key}.png`;
+        map[key] = `/assets/buildings/iso_${spriteNid}_${tier}_${v}.png`;
       }
     }
-    // Mega tier reuses skyscraper sprites (rendered at 4x scale)
+    // Mega tier reuses skyscraper sprites (rendered at larger scale)
     for (let v = 0; v < 4; v++) {
-      map[`${nid}_mega_${v}`] = `/assets/buildings/iso_${nid}_skyscraper_${v}.png`;
+      map[`${nid}_mega_${v}`] = `/assets/buildings/iso_${spriteNid}_skyscraper_${v}.png`;
     }
   }
+  // Old building sprites (building_*.png — taller originals, great for skyline)
+  map['old_residential_a'] = '/assets/buildings/building_residential_a.png';
+  map['old_residential_b'] = '/assets/buildings/building_residential_b.png';
+  map['old_commercial_a'] = '/assets/buildings/building_commercial_a.png';
+  map['old_commercial_b'] = '/assets/buildings/building_commercial_b.png';
+  map['old_office_a'] = '/assets/buildings/building_office_a.png';
+  map['old_office_b'] = '/assets/buildings/building_office_b.png';
+  map['old_skyscraper_a'] = '/assets/buildings/building_skyscraper_a.png';
+  map['old_damaged'] = '/assets/buildings/building_damaged.png';
+
   // Environment sprites
   for (let v = 0; v < 4; v++) map[`park_${v}`] = `/assets/buildings/iso_park_${v}.png`;
   for (let v = 0; v < 2; v++) map[`streetlamp_${v}`] = `/assets/buildings/iso_streetlamp_${v}.png`;
@@ -1905,15 +1925,15 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const pos = worldToScreen(building.gridX, building.gridY);
           const bh = BUILDING_HEIGHTS[building.type] || 80;
           const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const tierScale = td.spriteScale; // legacy compat for procedural fallback
+          const tierScale = td.spriteScale;
 
           const sprite = getSprite(building.sprite);
 
           if (sprite) {
-            // Normalize: every building in a tier renders at exactly targetHeight
-            const renderScale = td.targetHeight / sprite.height;
-            const sw = sprite.width * renderScale;
-            const sh = td.targetHeight;
+            // spriteScale MULTIPLIER — native size × scale = towering metropolis
+            // Sprites vary 32-256px; multiplier preserves natural variety
+            const sw = sprite.width * tierScale;
+            const sh = sprite.height * tierScale;
 
             // Sponsor buildings: always full brightness
             if (building.isSponsor) {
@@ -1928,7 +1948,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             // Procedural fallback
             const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
             const heightMod = nStyle.baseHeight || 1.0;
-            const buildH = td.targetHeight * heightMod;
+            const buildH = bh * tierScale * heightMod;
             if (buildH > 1) {
               drawIsoBox(bg, pos.x, pos.y, buildH, building.tint, building.activity, 0.6, building.sector, building.buildingStyle);
             }
@@ -1967,8 +1987,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const gH = Math.ceil(maxY - minY);
 
         // Building buffer needs extra height above for tall buildings
-        // Mega tier (4x) * landmark (200px) = 800px max building height
-        const bMinY = minY - 800; // buildings extend upward
+        // Mega tier (10x) * sponsor sprite (128px) = 1280px max building height + margin
+        const bMinY = minY - 1500; // buildings extend upward
         const bH = Math.ceil(maxY - bMinY);
 
         worldBoundsRef.current = { minX, minY, w: gW, h: gH, bMinY, bH };
@@ -2448,7 +2468,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const td = SIZE_TIERS[tierName];
           const ts = td.spriteScale;
           // tw/th estimate building footprint in world space for overlay positioning
-          tierDims[tierName] = { ts, tw: td.targetHeight * 1.5, th: td.targetHeight };
+          // Use spriteScale for overlay positioning — approximate with typical sprite dims
+          tierDims[tierName] = { ts, tw: TILE_W * ts, th: TILE_H * ts };
         }
 
         if (currentBuildings && currentBuildings.length > 0) {
