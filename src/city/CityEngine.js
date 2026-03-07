@@ -1,5 +1,5 @@
 // CityEngine.js — Arbitrum Metropolis engine
-// 95x76 grid, 12 neighborhoods, 90+ protocol buildings, pedestrian/vehicle systems
+// 95x76 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 
@@ -140,6 +140,9 @@ export const NEIGHBORHOOD_STYLES = {
   governance:  { roofStyle: 'dome',    windowDensity: 'medium', accentGlow: false, baseHeight: 1.0 },
   staking:     { roofStyle: 'pointed', windowDensity: 'medium', accentGlow: true,  baseHeight: 1.0 },
   aggregator:  { roofStyle: 'neon',    windowDensity: 'high',  accentGlow: true,  baseHeight: 0.95 },
+  social:      { roofStyle: 'garden',  windowDensity: 'high',  accentGlow: true,  baseHeight: 0.9 },
+  ai:          { roofStyle: 'antenna', windowDensity: 'high',  accentGlow: true,  baseHeight: 1.1 },
+  perps:       { roofStyle: 'pointed', windowDensity: 'high',  accentGlow: true,  baseHeight: 1.05 },
 };
 
 // ---------------------------------------------------------------------------
@@ -238,21 +241,48 @@ export const DISTRICT_ZONING = {
     interiorPreference: 'commercial',
   },
   staking: {
-    // Quiet residential — low density, peaceful
-    allowedTypes: ['residential', 'commercial'],
-    sizeWeights: { tiny: 0.55, medium: 0.30, large: 0.10, skyscraper: 0.05 },
-    maxHeight: 'commercial',
-    cornerPreference: 'commercial',
-    edgePreference: 'residential',
-    interiorPreference: 'residential',
+    // Staking district — mid-rise institutional
+    allowedTypes: ['commercial', 'office'],
+    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.30, skyscraper: 0.20 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'commercial',
+    interiorPreference: 'commercial',
   },
   aggregator: {
-    // Commercial strip — same-height buildings in rows
-    allowedTypes: ['commercial'],
-    sizeWeights: { tiny: 0.20, medium: 0.40, large: 0.30, skyscraper: 0.10 },
-    maxHeight: 'office',
-    cornerPreference: 'commercial',
+    // Commercial strip — neon-lit variety
+    allowedTypes: ['commercial', 'office'],
+    sizeWeights: { tiny: 0.15, medium: 0.35, large: 0.30, skyscraper: 0.20 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
     edgePreference: 'commercial',
+    interiorPreference: 'commercial',
+  },
+  social: {
+    // Social hub — vibrant mixed use
+    allowedTypes: ['commercial', 'office', 'residential'],
+    sizeWeights: { tiny: 0.20, medium: 0.35, large: 0.25, skyscraper: 0.20 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'office',
+    edgePreference: 'commercial',
+    interiorPreference: 'residential',
+  },
+  ai: {
+    // AI campus — modern research park
+    allowedTypes: ['office', 'commercial'],
+    sizeWeights: { tiny: 0.10, medium: 0.30, large: 0.35, skyscraper: 0.25 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'skyscraper',
+    edgePreference: 'office',
+    interiorPreference: 'commercial',
+  },
+  perps: {
+    // Perpetuals trading — financial intensity
+    allowedTypes: ['commercial', 'office', 'skyscraper'],
+    sizeWeights: { tiny: 0.10, medium: 0.25, large: 0.35, skyscraper: 0.30 },
+    maxHeight: 'skyscraper',
+    cornerPreference: 'skyscraper',
+    edgePreference: 'office',
     interiorPreference: 'commercial',
   },
 };
@@ -274,9 +304,13 @@ export const NEIGHBORHOODS = [
   // Row 3 (y: 30-44)
   { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 35, y2: 44 }, color: '#DAA520' },
   { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 36, y1: 30, x2: 94, y2: 44 }, color: '#213147' },
-  // Row 4+5 (y: 45-75) — extended to fill southern expansion
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 75 }, color: '#1E90FF' },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 94, y2: 75 }, color: '#FF6B35' },
+  // Row 4 (y: 45-59)
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 59 }, color: '#4DA6FF' },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 94, y2: 59 }, color: '#FF9966' },
+  // Row 5 (y: 60-75) — southern expansion districts
+  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 0,  y1: 60, x2: 35, y2: 75 }, color: '#FF69B4' },
+  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 36, y1: 60, x2: 64, y2: 75 }, color: '#00E5CC' },
+  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 65, y1: 60, x2: 94, y2: 75 }, color: '#C490FF' },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
@@ -304,6 +338,7 @@ export const NEIGHBORHOOD_LANDMARKS = NEIGHBORHOODS.map(n => {
       options: 'options-garden', yield: 'botanical-garden', bridge: 'harbor',
       gaming: 'arcade-park', infra: 'server-farm', rwa: 'financial-plaza',
       governance: 'town-hall', staking: 'staking-garden', aggregator: 'market-bazaar',
+      social: 'community-center', ai: 'research-lab', perps: 'trading-arena',
     }[n.id] || 'plaza',
   };
 });
@@ -443,6 +478,57 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'OpenOcean',   type: 'commercial', gridX: 67, gridY: 49, tint: [0, 119, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'WOOFi',       type: 'commercial', gridX: 43, gridY: 55, tint: [0, 105, 80],     sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'Bebop',       type: 'commercial', gridX: 69, gridY: 51, tint: [255, 100, 150],  sector: 'aggregator', sprite: 'aggregator_generic' },
+
+  // === More Staking (extended y:45-59 fill) ===
+  { protocol: 'Swell',        type: 'office',     gridX: 20, gridY: 47, tint: [50, 180, 255],   sector: 'staking',  sprite: 'staking_generic' },
+  { protocol: 'Mantle LSP',   type: 'commercial', gridX: 30, gridY: 52, tint: [100, 200, 255],  sector: 'staking',  sprite: 'staking_generic' },
+  { protocol: 'Ankr',         type: 'office',     gridX: 12, gridY: 47, tint: [0, 120, 255],    sector: 'staking',  sprite: 'staking_generic' },
+  { protocol: 'Stakewise',    type: 'commercial', gridX: 33, gridY: 47, tint: [0, 200, 180],    sector: 'staking',  sprite: 'staking_generic' },
+  { protocol: 'Puffer',       type: 'office',     gridX: 25, gridY: 55, tint: [160, 220, 255],  sector: 'staking',  sprite: 'staking_generic' },
+
+  // === More Aggregator (extended y:45-59 fill) ===
+  { protocol: 'Socket',       type: 'office',     gridX: 55, gridY: 47, tint: [230, 130, 70],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'LI.FI',        type: 'commercial', gridX: 75, gridY: 49, tint: [255, 180, 100],  sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'Matcha',       type: 'office',     gridX: 80, gridY: 47, tint: [120, 220, 90],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'CoW Protocol', type: 'office',     gridX: 88, gridY: 50, tint: [170, 120, 80],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'Zapper',       type: 'commercial', gridX: 50, gridY: 55, tint: [120, 80, 255],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'DeBank',       type: 'commercial', gridX: 60, gridY: 55, tint: [255, 190, 80],   sector: 'aggregator', sprite: 'aggregator_generic' },
+  { protocol: 'DeBridge',     type: 'office',     gridX: 85, gridY: 55, tint: [100, 200, 255],  sector: 'aggregator', sprite: 'aggregator_generic' },
+
+  // === Social Hub (0-35, 60-75) ===
+  { protocol: 'Lens',         type: 'skyscraper', gridX: 5,  gridY: 63, tint: [0, 210, 120],    sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Farcaster',    type: 'skyscraper', gridX: 12, gridY: 62, tint: [130, 90, 255],   sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'POAP',         type: 'office',     gridX: 20, gridY: 63, tint: [255, 100, 200],  sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'ENS',          type: 'landmark',   gridX: 27, gridY: 62, tint: [90, 130, 255],   sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'DegenScore',   type: 'commercial', gridX: 8,  gridY: 67, tint: [255, 200, 0],    sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Guild',        type: 'office',     gridX: 15, gridY: 68, tint: [220, 80, 200],   sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Gitcoin',      type: 'office',     gridX: 30, gridY: 67, tint: [0, 180, 120],    sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Collab.Land',  type: 'commercial', gridX: 22, gridY: 70, tint: [255, 150, 80],   sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Mask',         type: 'commercial', gridX: 33, gridY: 72, tint: [0, 120, 255],    sector: 'social',  sprite: 'social_generic' },
+  { protocol: 'Mirror',       type: 'office',     gridX: 5,  gridY: 72, tint: [100, 200, 255],  sector: 'social',  sprite: 'social_generic' },
+
+  // === AI & Analytics (36-64, 60-75) ===
+  { protocol: 'Chainlink AI', type: 'skyscraper', gridX: 40, gridY: 63, tint: [55, 200, 210],   sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Arkham',       type: 'office',     gridX: 47, gridY: 62, tint: [0, 180, 200],    sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Nansen',       type: 'office',     gridX: 53, gridY: 63, tint: [0, 220, 180],    sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Dune Analytics',type:'skyscraper',  gridX: 60, gridY: 62, tint: [255, 160, 60],   sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'DefiLlama',    type: 'office',     gridX: 42, gridY: 67, tint: [100, 255, 200],  sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Token Terminal',type:'commercial',  gridX: 50, gridY: 68, tint: [0, 230, 160],    sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Parsec',       type: 'office',     gridX: 57, gridY: 67, tint: [0, 200, 220],    sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Messari',      type: 'commercial', gridX: 63, gridY: 70, tint: [0, 190, 190],    sector: 'ai', sprite: 'ai_generic' },
+  { protocol: 'Flipside',     type: 'commercial', gridX: 38, gridY: 72, tint: [100, 220, 200],  sector: 'ai', sprite: 'ai_generic' },
+
+  // === Perpetuals Row (65-94, 60-75) ===
+  { protocol: 'dYdX',         type: 'landmark',   gridX: 70, gridY: 63, tint: [100, 50, 255],   sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Hyperliquid',  type: 'skyscraper', gridX: 77, gridY: 62, tint: [0, 200, 150],    sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Drift',        type: 'office',     gridX: 84, gridY: 63, tint: [200, 130, 255],  sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Level',        type: 'office',     gridX: 90, gridY: 62, tint: [100, 180, 255],  sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Kwenta',       type: 'office',     gridX: 68, gridY: 67, tint: [255, 200, 0],    sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Rage Trade',   type: 'commercial', gridX: 75, gridY: 68, tint: [255, 80, 100],   sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Contango V2',  type: 'office',     gridX: 82, gridY: 67, tint: [200, 150, 255],  sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Cap Finance',  type: 'commercial', gridX: 92, gridY: 70, tint: [100, 100, 255],  sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Mycelium',     type: 'commercial', gridX: 70, gridY: 72, tint: [160, 100, 255],  sector: 'perps', sprite: 'perps_generic' },
+  { protocol: 'Buffer',       type: 'commercial', gridX: 85, gridY: 72, tint: [200, 180, 255],  sector: 'perps', sprite: 'perps_generic' },
 
   // === Themed Neighborhood Landmarks (PixelLab custom sprites) ===
   { protocol: 'DeFi Tower',       type: 'skyscraper', gridX: 11, gridY: 5,  tint: [18, 170, 255],  sector: 'defi',       sprite: 'defi_themed_skyscraper' },
@@ -1639,7 +1725,9 @@ function initCity() {
 
     const nColor = neighborhood.color;
     const baseTint = hexToRgb(nColor);
-    const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 30 - 15))));
+    // Wide color variance + brightness boost so fillers aren't monotone dark
+    const brightnessBoost = 30 + Math.floor(Math.random() * 30); // +30 to +60
+    const tint = baseTint.map(c => Math.max(40, Math.min(255, c + brightnessBoost + Math.floor(Math.random() * 50 - 25))));
 
     const building = {
       id: `filler-${gx}-${gy}`,
@@ -1681,7 +1769,7 @@ function initCity() {
 
   // Phase 4: Dense infill — pack tiny buildings into remaining gaps (0-cell spacing)
   // Like a real city where small shops, kiosks, and row houses fill every crack
-  const MAX_INFILL = 600;
+  const MAX_INFILL = 1000;  // Larger grid needs more infill
   let infillCount = 0;
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
@@ -1716,7 +1804,9 @@ function initCity() {
       const infillType = zoning.allowedTypes.includes('residential') ? 'residential' : zoning.allowedTypes[0];
       const nColor = neighborhood.color;
       const baseTint = hexToRgb(nColor);
-      const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
+      // Brighter infill to prevent dark monotone zones
+      const infillBoost = 20 + Math.floor(Math.random() * 40); // +20 to +60
+      const tint = baseTint.map(c => Math.max(40, Math.min(255, c + infillBoost + Math.floor(Math.random() * 50 - 25))));
       // Use position-based variant selection for maximum variety
       // Also occasionally use medium sprites for infill to break up monotony
       const useMedium = (gx + gy) % 5 === 0; // 20% chance of medium-sized infill

@@ -141,8 +141,11 @@ const NEIGHBORHOOD_TINT = {
   infra:       [100, 180, 230],
   rwa:         [230, 190, 50],
   governance:  [50, 70, 110],
-  staking:     [40, 130, 255],
-  aggregator:  [255, 120, 60],
+  staking:     [80, 170, 255],
+  aggregator:  [255, 160, 100],
+  social:      [255, 120, 190],
+  ai:          [50, 230, 210],
+  perps:       [190, 150, 255],
 };
 
 // Road border rows/cols — imported from CityEngine (single source of truth)
@@ -1099,13 +1102,12 @@ function drawDataEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
     }
   }
 
-  // ── 5. Neon edge glow (gaming / aggregator neighborhoods) ──
-  if ((building.sector === 'gaming' || building.sector === 'aggregator') && dn.night > 0.2) {
+  // ── 5. Neon edge glow (gaming / aggregator / social / perps neighborhoods) ──
+  const neonSectors = { gaming: [255, 0, 200], aggregator: [255, 100, 50], social: [255, 100, 180], perps: [180, 100, 255], ai: [0, 220, 200] };
+  if (neonSectors[building.sector] && dn.night > 0.2) {
     const neonPulse = 0.5 + Math.sin(fc * 0.06 + building.gridX * 1.3) * 0.5;
     const neonAlpha = dn.night * neonPulse * 60 * (0.5 + activity);
-    const neonColor = building.sector === 'gaming'
-      ? [255, 0, 200]  // Hot pink for gaming
-      : [255, 100, 50]; // Orange for aggregator
+    const neonColor = neonSectors[building.sector];
     p.stroke(neonColor[0], neonColor[1], neonColor[2], neonAlpha);
     p.strokeWeight(1.5);
     p.noFill();
@@ -1702,6 +1704,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           defi: 'tech', lending: 'urban', derivatives: 'tech', options: 'nature',
           yield: 'nature', bridge: 'urban', gaming: 'urban', infra: 'tech',
           rwa: 'nature', governance: 'urban', staking: 'nature', aggregator: 'tech',
+          social: 'nature', ai: 'tech', perps: 'tech',
         };
 
         for (let gy = 0; gy < rows; gy++) {
@@ -1817,8 +1820,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 pg.rect(pos.x - 3, pos.y - 1, 6, 2);
                 pg.fill(90, 90, 100, 130);
                 pg.rect(pos.x - 3, pos.y - 2, 6, 1);
-              } else if (hash < 48 && (nId === 'aggregator' || nId === 'gaming')) {
-                // Food cart — only in aggregator/gaming neighborhoods
+              } else if (hash < 48 && (nId === 'aggregator' || nId === 'gaming' || nId === 'social' || nId === 'perps')) {
+                // Food cart — lively commercial neighborhoods
                 pg.noStroke();
                 pg.fill(160, 80, 40, 180);
                 pg.rect(pos.x - 3, pos.y - 4, 6, 4);

@@ -214,6 +214,51 @@ export const DISTRICT_PERSONALITY = {
     ambientRate: 6,
     lightR: 0, lightG: 200, lightB: 80,  // matrix green
   },
+  social: {
+    pedTypes: ['tourist'],
+    pedTypeFallback: ['developer', 'business'],
+    movement: MOVEMENT.MEANDERING,
+    speedMul: 0.9,
+    vehicleType: null,
+    vehicleColor: [255, 120, 180],
+    vehicleSpeed: 0.8,
+    hasVehicles: false,
+    crowdMul: 1.3,
+    ambient: AMBIENT.SPARKLE,
+    ambientColor: [255, 100, 180],
+    ambientRate: 4,
+    lightR: 255, lightG: 120, lightB: 180,  // hot pink
+  },
+  ai: {
+    pedTypes: ['robot'],
+    pedTypeFallback: ['developer', 'business'],
+    movement: MOVEMENT.STRAIGHT,
+    speedMul: 1.2,
+    vehicleType: 'sedan',
+    vehicleColor: [0, 200, 180],
+    vehicleSpeed: 1.1,
+    hasVehicles: true,
+    crowdMul: 0.8,
+    ambient: AMBIENT.DATA_STREAMS,
+    ambientColor: [0, 230, 200],
+    ambientRate: 8,
+    lightR: 0, lightG: 220, lightB: 200,  // teal
+  },
+  perps: {
+    pedTypes: ['trader'],
+    pedTypeFallback: ['business', 'developer'],
+    movement: MOVEMENT.ERRATIC,
+    speedMul: 1.6,
+    vehicleType: 'sports',
+    vehicleColor: [160, 100, 255],
+    vehicleSpeed: 1.5,
+    hasVehicles: true,
+    crowdMul: 1.2,
+    ambient: AMBIENT.TICKER_TAPE,
+    ambientColor: [180, 130, 255],
+    ambientRate: 7,
+    lightR: 160, lightG: 100, lightB: 255,  // purple
+  },
 };
 
 /**
