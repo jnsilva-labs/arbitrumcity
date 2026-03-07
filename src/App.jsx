@@ -246,45 +246,89 @@ export default function App() {
 
       {/* ── Floating HUD (transparent, over the city) ── */}
       <header
-        className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-4"
+        className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-5"
         style={{
-          height: 40,
-          background: 'linear-gradient(to bottom, rgba(13,26,45,0.85), rgba(13,26,45,0))',
+          height: 52,
+          background: 'linear-gradient(to bottom, rgba(13,26,45,0.92), rgba(13,26,45,0.4), rgba(13,26,45,0))',
           pointerEvents: 'none',
         }}
       >
-        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto' }}>
-          <span className="font-pixel text-[9px]" style={{ color: '#12AAFF', textShadow: '0 0 8px rgba(18,170,255,0.4)' }}>
-            ARBITRUM CITY
-          </span>
-          {useMock && (
-            <span className="font-pixel text-[6px] px-2 py-0.5" style={{
-              color: 'var(--amber)',
-              border: '1px solid var(--amber)',
-              opacity: 0.7,
-            }}>
-              DEMO
-            </span>
+        {/* Left flank: ETH price + gas */}
+        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto', minWidth: 140 }}>
+          {blockData?.ethPrice > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-[10px]" style={{ color: 'var(--text-dim)' }}>ETH</span>
+              <span className="font-mono text-[12px] font-bold" style={{
+                color: '#2BC672',
+                textShadow: '0 0 8px rgba(43,198,114,0.3)',
+              }}>
+                ${blockData.ethPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </span>
+              {blockData.ethPriceChange24h !== 0 && (
+                <span className="font-mono text-[9px]" style={{
+                  color: blockData.ethPriceChange24h > 0 ? '#2BC672' : '#FF4466',
+                }}>
+                  {blockData.ethPriceChange24h > 0 ? '+' : ''}{blockData.ethPriceChange24h.toFixed(1)}%
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="font-mono text-[10px]" style={{ color: 'var(--text-dim)' }}>ETH ---</span>
           )}
-        </div>
-        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto' }}>
           <span className="font-mono text-[9px]" style={{ color: 'var(--text-dim)' }}>
-            {blockData?.gasPrice ? `\u26FD ${blockData.gasPrice.toFixed(2)} gwei` : ''}
+            {blockData?.gasPrice ? `\u26FD ${blockData.gasPrice.toFixed(2)}` : ''}
           </span>
-          <span className="font-pixel text-[9px]" style={{ color: 'var(--text-bright)' }}>
+        </div>
+
+        {/* Center: ARBITRUM CITY branding */}
+        <div className="flex flex-col items-center justify-center" style={{ pointerEvents: 'auto' }}>
+          <div className="flex items-center gap-2">
+            <span
+              className="font-pixel text-[18px] font-bold tracking-wider"
+              style={{
+                background: 'linear-gradient(to right, #12AAFF, #9B59B6)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                textShadow: 'none',
+                filter: 'drop-shadow(0 0 12px rgba(18,170,255,0.4))',
+              }}
+            >
+              ARBITRUM CITY
+            </span>
+            {useMock && (
+              <span className="font-pixel text-[7px] px-2 py-0.5" style={{
+                color: 'var(--amber)',
+                border: '1px solid var(--amber)',
+                opacity: 0.7,
+              }}>
+                DEMO
+              </span>
+            )}
+          </div>
+          <div className="text-[8px] tracking-widest font-mono" style={{ color: 'rgba(255,255,255,0.35)', marginTop: 1 }}>
+            A LIVING BLOCKCHAIN
+          </div>
+        </div>
+
+        {/* Right flank: Block # + live indicator */}
+        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto', minWidth: 140, justifyContent: 'flex-end' }}>
+          <span className="font-pixel text-[11px]" style={{
+            color: 'var(--text-bright)',
+            textShadow: '0 0 6px rgba(255,255,255,0.15)',
+          }}>
             Block #{blockData?.blockNumber || '---'}
           </span>
           <span className="flex items-center gap-1">
             <span
               className="live-pulse inline-block"
               style={{
-                width: 5,
-                height: 5,
+                width: 6,
+                height: 6,
                 borderRadius: '50%',
                 background: isLive && !useMock ? '#27AE60' : 'var(--amber)',
               }}
             />
-            <span className="font-pixel text-[6px]" style={{
+            <span className="font-pixel text-[7px]" style={{
               color: isLive && !useMock ? '#27AE60' : 'var(--amber)',
             }}>
               {isLive && !useMock ? 'LIVE' : 'DEMO'}
@@ -298,33 +342,15 @@ export default function App() {
         <div
           className="absolute left-3 z-10 font-mono"
           style={{
-            top: 48,
+            top: 56,
             pointerEvents: 'none',
             display: 'flex',
             flexDirection: 'column',
-            gap: 4,
+            gap: 5,
           }}
         >
-          {/* ETH Price */}
-          {blockData.ethPrice > 0 && (
-            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
-              <span style={{ color: 'var(--text-dim)' }}>ETH</span>
-              <span style={{ color: '#2BC672', textShadow: '0 0 6px rgba(43,198,114,0.3)' }}>
-                ${blockData.ethPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-              {blockData.ethPriceChange24h !== 0 && (
-                <span style={{
-                  color: blockData.ethPriceChange24h > 0 ? '#2BC672' : '#FF4466',
-                  fontSize: 7,
-                }}>
-                  {blockData.ethPriceChange24h > 0 ? '+' : ''}{blockData.ethPriceChange24h.toFixed(1)}%
-                </span>
-              )}
-            </div>
-          )}
-
           {/* TPS */}
-          <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+          <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
             <span style={{ color: 'var(--text-dim)' }}>TXs</span>
             <span style={{ color: '#12AAFF' }}>
               {blockData.transactionCount || 0}
@@ -333,7 +359,7 @@ export default function App() {
 
           {/* Active Protocols */}
           {activeProtocolCount > 0 && (
-            <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
               <span style={{ color: 'var(--text-dim)' }}>Protocols</span>
               <span style={{ color: '#E57310' }}>
                 {activeProtocolCount}
@@ -343,7 +369,7 @@ export default function App() {
 
           {/* Volume */}
           {volumeUsd > 0 && (
-            <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
               <span style={{ color: 'var(--text-dim)' }}>Vol</span>
               <span style={{ color: '#FFD700' }}>
                 ${volumeUsd >= 1000000
@@ -358,7 +384,7 @@ export default function App() {
 
           {/* Swaps / Bridges */}
           {(blockData.swapCount > 0 || blockData.bridgeCount > 0) && (
-            <div className="flex items-center gap-2" style={{ fontSize: 7 }}>
+            <div className="flex items-center gap-2" style={{ fontSize: 8 }}>
               {blockData.swapCount > 0 && (
                 <span style={{ color: '#12AAFF' }}>
                   {blockData.swapCount} swaps
@@ -385,12 +411,12 @@ export default function App() {
       <div
         className="absolute bottom-0 left-0 right-0 z-10 flex items-center justify-center gap-6 px-4"
         style={{
-          height: 28,
-          background: 'linear-gradient(to top, rgba(13,26,45,0.85), rgba(13,26,45,0))',
+          height: 34,
+          background: 'linear-gradient(to top, rgba(13,26,45,0.92), rgba(13,26,45,0.5), rgba(13,26,45,0))',
           pointerEvents: 'none',
         }}
       >
-        <span className="font-mono text-[7px]" style={{ color: 'var(--text-dim)' }}>Powered by</span>
+        <span className="font-mono text-[8px]" style={{ color: 'var(--text-dim)', opacity: 0.7 }}>Powered by</span>
         {[
           { name: 'ALCHEMY', color: '#12AAFF' },
           { name: 'DUNE', color: '#FF8C32' },
@@ -399,7 +425,15 @@ export default function App() {
           { name: 'ROBINHOOD', color: '#00C850' },
           { name: 'FHENIX', color: '#9400D3' },
         ].map(s => (
-          <span key={s.name} className="font-pixel text-[7px]" style={{ color: s.color, opacity: 0.8 }}>
+          <span
+            key={s.name}
+            className="font-pixel text-[9px] tracking-wide"
+            style={{
+              color: s.color,
+              opacity: 0.95,
+              textShadow: `0 0 8px ${s.color}66, 0 1px 2px rgba(0,0,0,0.8)`,
+            }}
+          >
             {s.name}
           </span>
         ))}

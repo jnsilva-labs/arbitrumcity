@@ -143,21 +143,22 @@ export default memo(function CityNav({ canvasRef }) {
 
   return (
     <>
-      {/* Top: Neighborhood pills */}
-      <div className="fixed top-16 left-0 right-0 z-30 flex justify-center pointer-events-none">
+      {/* Bottom-center: Neighborhood pills (above ticker) */}
+      <div className="fixed left-1/2 z-30 flex justify-center pointer-events-none"
+        style={{ bottom: 68, transform: 'translateX(-50%)' }}>
         <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto max-w-[90vw] pointer-events-auto
-                        bg-black/40 backdrop-blur-sm rounded-full border border-white/10">
+                        bg-black/50 backdrop-blur-md rounded-full border border-white/15">
           {NEIGHBORHOODS.map((hood) => (
             <button
               key={hood.id}
               onClick={() => flyToNeighborhood(hood)}
-              className="px-2.5 py-1 rounded-full text-[10px] font-mono whitespace-nowrap
+              className="px-3 py-1 rounded-full text-[11px] font-mono whitespace-nowrap
                          border border-white/20 hover:border-white/50 transition-all cursor-pointer
                          hover:scale-105 active:scale-95"
               style={{
                 backgroundColor: hood.color + '33',
                 color: hood.color,
-                textShadow: `0 0 6px ${hood.color}88`,
+                textShadow: `0 0 8px ${hood.color}88, 0 1px 2px rgba(0,0,0,0.8)`,
               }}
             >
               {hood.name}
@@ -166,8 +167,8 @@ export default memo(function CityNav({ canvasRef }) {
         </div>
       </div>
 
-      {/* Bottom-left: Minimap */}
-      <div className="fixed bottom-4 left-4 z-30 pointer-events-auto">
+      {/* Bottom-right: Minimap (standard game position) */}
+      <div className="fixed bottom-16 right-4 z-30 pointer-events-auto">
         <canvas
           ref={minimapRef}
           onClick={handleMinimapClick}
@@ -176,8 +177,8 @@ export default memo(function CityNav({ canvasRef }) {
         />
       </div>
 
-      {/* Bottom-right: Zoom controls */}
-      <div className="fixed bottom-4 right-4 z-30 flex flex-col gap-1.5 pointer-events-auto">
+      {/* Bottom-right: Zoom controls (below minimap) */}
+      <div className="fixed bottom-4 right-4 z-30 flex gap-1.5 pointer-events-auto">
         <button onClick={zoomIn}
           className="w-9 h-9 rounded-lg bg-black/50 backdrop-blur-sm border border-white/20
                      text-white font-mono text-lg hover:bg-white/20 transition-all cursor-pointer">
