@@ -1,20 +1,20 @@
 // CityEngine.js — Arbitrum Metropolis engine
-// 75x60 grid, 12 neighborhoods, 80+ protocol buildings, pedestrian/vehicle systems
+// 95x76 grid, 12 neighborhoods, 90+ protocol buildings, pedestrian/vehicle systems
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 
-// Grid dimensions
-export const GRID_COLS = 75;
-export const GRID_ROWS = 60;
+// Grid dimensions — expanded to fill visible canvas edge-to-edge
+export const GRID_COLS = 95;
+export const GRID_ROWS = 76;
 
 // Road hierarchy — SACRED, no buildings ever placed here
 // Tier 1: Arterial avenues at district boundaries (major corridors)
-export const ARTERIAL_ROWS = new Set([15, 30, 45]);  // Between row 1/2, 2/3, 3/4 districts
-export const ARTERIAL_COLS = new Set([18, 36, 54]);   // Between vertical district boundaries
+export const ARTERIAL_ROWS = new Set([15, 30, 45, 60]);  // Between row 1/2, 2/3, 3/4, 4/5 districts
+export const ARTERIAL_COLS = new Set([18, 36, 54, 75]);   // Between vertical district boundaries
 
 // Tier 2: Collector streets within districts (subdivide into blocks)
-export const COLLECTOR_ROWS = new Set([7, 22, 37, 52]);   // ~midpoint of each district row
-export const COLLECTOR_COLS = new Set([9, 27, 45, 63]);    // ~midpoint of each district col pair
+export const COLLECTOR_ROWS = new Set([7, 22, 37, 52, 67]);   // ~midpoint of each district row
+export const COLLECTOR_COLS = new Set([9, 27, 45, 63, 84]);    // ~midpoint of each district col pair
 
 // Combined road sets for collision/placement
 export const ROAD_ROWS = new Set([...ARTERIAL_ROWS, ...COLLECTOR_ROWS]);
@@ -265,18 +265,18 @@ export const NEIGHBORHOODS = [
   { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 17, y2: 14 }, color: '#12AAFF' },
   { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 18, y1: 0,  x2: 35, y2: 14 }, color: '#9B59B6' },
   { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 36, y1: 0,  x2: 53, y2: 14 }, color: '#FFCF46' },
-  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 54, y1: 0,  x2: 74, y2: 14 }, color: '#E74C3C' },
+  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 54, y1: 0,  x2: 94, y2: 14 }, color: '#E74C3C' },
   // Row 2 (y: 15-29)
   { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 15, x2: 17, y2: 29 }, color: '#2BC672' },
   { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 18, y1: 15, x2: 35, y2: 29 }, color: '#00D4FF' },
   { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 36, y1: 15, x2: 53, y2: 29 }, color: '#FF007A' },
-  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 54, y1: 15, x2: 74, y2: 29 }, color: '#9DCCED' },
+  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 54, y1: 15, x2: 94, y2: 29 }, color: '#9DCCED' },
   // Row 3 (y: 30-44)
   { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 35, y2: 44 }, color: '#DAA520' },
-  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 36, y1: 30, x2: 74, y2: 44 }, color: '#213147' },
-  // Row 4 (y: 45-59)
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 59 }, color: '#1E90FF' },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 74, y2: 59 }, color: '#FF6B35' },
+  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 36, y1: 30, x2: 94, y2: 44 }, color: '#213147' },
+  // Row 4+5 (y: 45-75) — extended to fill southern expansion
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 75 }, color: '#1E90FF' },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 94, y2: 75 }, color: '#FF6B35' },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
