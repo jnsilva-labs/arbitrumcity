@@ -1599,7 +1599,7 @@ function initCity() {
     return dA - dB;
   });
 
-  const MAX_FILLERS = 2000;  // Fill the grid corner to corner
+  const MAX_FILLERS = 300;  // Sparse accent buildings — protocols dominate
   let fillerCount = 0;
   const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
   const usedSpritesNearby = new Map();  // Track sprites to prevent adjacent duplicates
@@ -1623,11 +1623,11 @@ function initCity() {
     }
     if (tooClose) continue;
 
-    // Protocol prominence: maintain 2-cell clear zone around protocol buildings
-    // This gives named protocols visual breathing room and importance
+    // Protocol prominence: maintain 3-cell clear zone around protocol buildings
+    // Generous breathing room — space fills with trees, parks, pedestrians
     let nearProtocol = false;
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      for (let dy = -3; dy <= 3; dy++) {
         if (dx === 0 && dy === 0) continue;
         const nx = gx + dx, ny = gy + dy;
         if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
@@ -1652,17 +1652,8 @@ function initCity() {
     else if (plotPos === 'edge') preferredType = zoning.edgePreference;
     else preferredType = zoning.interiorPreference;
 
-    // Determine size tier from zoning weights
-    const roll = Math.random();
-    let cumulative = 0;
-    let sizeTier = 'tiny';
-    for (const [tier, weight] of Object.entries(zoning.sizeWeights)) {
-      cumulative += weight;
-      if (roll < cumulative) { sizeTier = tier; break; }
-    }
-
-    // Apply skyline gradient constraint
-    sizeTier = clampTierToSkyline(sizeTier, gx, gy);
+    // Fillers are always tiny (32px) — protocols dominate the skyline
+    const sizeTier = 'tiny';
 
     // Map size tier to building type
     let type = preferredType;
@@ -1793,82 +1784,8 @@ function initCity() {
     fillerCount++;
   }
 
-  // Phase 4: Dense infill — pack tiny buildings into remaining gaps (0-cell spacing)
-  // Like a real city where small shops, kiosks, and row houses fill every crack
-  const MAX_INFILL = 1000;  // Larger grid needs more infill
-  let infillCount = 0;
-  for (let gy = 0; gy < GRID_ROWS; gy++) {
-    for (let gx = 0; gx < GRID_COLS; gx++) {
-      if (infillCount >= MAX_INFILL) break;
-      const cellIdx = gy * GRID_COLS + gx;
-      if (grid[cellIdx]) continue;
-      if (isRoadCell(gx, gy)) continue;
-
-      const neighborhood = getNeighborhoodForCell(gx, gy);
-      if (!neighborhood) continue;
-
-      // Don't infill near protocol buildings — preserve their prominence
-      let nearProto = false;
-      for (let dx = -2; dx <= 2; dx++) {
-        for (let dy = -2; dy <= 2; dy++) {
-          if (dx === 0 && dy === 0) continue;
-          const nx = gx + dx, ny = gy + dy;
-          if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-            const nb = grid[ny * GRID_COLS + nx];
-            if (nb && nb.protocol) { nearProto = true; break; }
-          }
-          if (nearProto) break;
-        }
-        if (nearProto) break;
-      }
-      if (nearProto) continue;
-
-      const zoning = DISTRICT_ZONING[neighborhood.id];
-      if (!zoning) continue;
-
-      // Infill buildings are always tiny residential/commercial
-      const infillType = zoning.allowedTypes.includes('residential') ? 'residential' : zoning.allowedTypes[0];
-      const nColor = neighborhood.color;
-      const baseTint = hexToRgb(nColor);
-      // Brighter infill to prevent dark monotone zones
-      const infillBoost = 20 + Math.floor(Math.random() * 40); // +20 to +60
-      const tint = baseTint.map(c => Math.max(40, Math.min(255, c + infillBoost + Math.floor(Math.random() * 50 - 25))));
-      // Use position-based variant selection for maximum variety
-      // Also occasionally use medium sprites for infill to break up monotony
-      const useMedium = (gx + gy) % 5 === 0; // 20% chance of medium-sized infill
-      const infillTier = useMedium ? 'medium' : 'tiny';
-      const infillVariantCount = useMedium ? 6 : 8;
-      const variantIdx = (gx * 11 + gy * 17) % infillVariantCount;
-
-      const building = {
-        id: `infill-${gx}-${gy}`,
-        gridX: gx,
-        gridY: gy,
-        type: infillType,
-        tint,
-        txCount: 0,
-        gasPrice: 0,
-        spawnTime: Date.now() - Math.random() * 10000,
-        isDamaged: false,
-        damageTime: null,
-        variant: Math.floor(Math.random() * 4),
-        protocol: null,
-        permanent: false,
-        activity: Math.random() * 0.1,
-        sector: neighborhood.id,
-        sprite: `${neighborhood.id}_${infillTier}_${variantIdx}`,
-        isSponsor: false,
-        importanceScore: 0,
-        sizeTier: infillTier,
-      };
-
-      grid[cellIdx] = building;
-      buildings.push(building);
-      infillCount++;
-    }
-    if (infillCount >= MAX_INFILL) break;
-  }
-  fillerCount += infillCount;
+  // Phase 4: REMOVED — space freed for urban life (parks, trees, pedestrian plazas)
+  // Street furniture and greenery render in CityCanvas ground buffer instead
 
   // ── AUDIT: Road collision check ──
   const occupied = new Set();
