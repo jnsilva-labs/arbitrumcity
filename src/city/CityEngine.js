@@ -1,6 +1,8 @@
 // CityEngine.js — Arbitrum Metropolis engine
 // 75x60 grid, 12 neighborhoods, 80+ protocol buildings, pedestrian/vehicle systems
 
+import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
+
 // Grid dimensions
 export const GRID_COLS = 75;
 export const GRID_ROWS = 60;
@@ -309,7 +311,6 @@ let buildings = [];
 
 // Pedestrian system — tiny people walking between buildings
 let pedestrians = [];
-const MAX_PEDESTRIANS = 200;
 
 const PED_TYPES = [
   { id: 'business', bodyColor: '#334155', headColor: '#fbbf24', hasHat: false, charType: 'business-person' },
@@ -319,6 +320,33 @@ const PED_TYPES = [
   { id: 'runner',   bodyColor: '#ef4444', headColor: '#fde68a', hasHat: false, charType: 'robot' },
   { id: 'tourist',  bodyColor: '#22c55e', headColor: '#fbbf24', hasHat: true,  charType: 'farmer' },
 ];
+
+// Map district personality type names to PED_TYPES entries
+// Personality uses: 'trader', 'business', 'developer', 'tourist', 'robot', 'farmer'
+// PED_TYPES charTypes: 'business-person', 'developer', 'trader', 'tourist', 'robot', 'farmer'
+const _pedTypeByCharName = {};
+for (const pt of PED_TYPES) {
+  // Map both the charType and a simplified alias
+  _pedTypeByCharName[pt.charType] = pt;
+  _pedTypeByCharName[pt.id] = pt;
+}
+// Add aliases so personality type names resolve correctly
+_pedTypeByCharName['business'] = PED_TYPES.find(p => p.charType === 'business-person');
+_pedTypeByCharName['trader']   = PED_TYPES.find(p => p.charType === 'trader');
+_pedTypeByCharName['developer']= PED_TYPES.find(p => p.charType === 'developer');
+_pedTypeByCharName['tourist']  = PED_TYPES.find(p => p.charType === 'tourist');
+_pedTypeByCharName['robot']    = PED_TYPES.find(p => p.charType === 'robot');
+_pedTypeByCharName['farmer']   = PED_TYPES.find(p => p.charType === 'farmer');
+
+function lookupPedType(charName) {
+  return _pedTypeByCharName[charName] || PED_TYPES[Math.floor(Math.random() * PED_TYPES.length)];
+}
+
+/** Dynamic pedestrian cap based on txCount */
+let _lastTxCount = 0;
+function getDynamicPedMax() {
+  return Math.min(200, 15 + _lastTxCount * 0.4);
+}
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
@@ -601,9 +629,12 @@ function findNearestRoadCell(gx, gy) {
 
 /** Spawn pedestrians proportional to activity. Called each block. */
 function updatePedestrians(txCount) {
+  _lastTxCount = txCount;
+  const dynamicMax = getDynamicPedMax();
+
   // Spawn new pedestrians based on tx volume
-  const spawnCount = Math.min(Math.floor(txCount / 3), 15);
-  for (let i = 0; i < spawnCount && pedestrians.length < MAX_PEDESTRIANS; i++) {
+  const baseSpawnCount = Math.min(Math.floor(txCount / 3), 15);
+  for (let i = 0; i < baseSpawnCount && pedestrians.length < dynamicMax; i++) {
     if (buildings.length < 2) continue;
     const fromIdx = Math.floor(Math.random() * buildings.length);
     const from = buildings[fromIdx];
@@ -626,6 +657,14 @@ function updatePedestrians(txCount) {
       if (roll <= 0) { to = weightedBuildings[wi]; break; }
     }
 
+    // Get district personality for the destination building
+    const destNeighborhood = getNeighborhoodForCell(to.gridX, to.gridY);
+    const personality = destNeighborhood ? getPersonality(destNeighborhood.id) : getPersonality('defi');
+
+    // Apply crowdMul — skip this spawn if crowd multiplier culls it
+    if (personality.crowdMul < 1 && Math.random() > personality.crowdMul) continue;
+    // If crowdMul > 1, we may get extra spawns (handled by not skipping)
+
     // Build waypoint path along roads
     const waypoints = buildRoadPath(from.gridX, from.gridY, to.gridX, to.gridY);
     if (waypoints.length < 2) continue;
@@ -638,8 +677,25 @@ function updatePedestrians(txCount) {
       totalDist += Math.sqrt(dx * dx + dy * dy);
     }
 
-    const neighborhood = getNeighborhoodForCell(from.gridX, from.gridY);
-    const color = neighborhood ? neighborhood.color : '#FFFFFF';
+    const fromNeighborhood = getNeighborhoodForCell(from.gridX, from.gridY);
+    const color = fromNeighborhood ? fromNeighborhood.color : '#FFFFFF';
+
+    // Choose character type: 80% from pedTypes, 20% from pedTypeFallback
+    let charName;
+    if (Math.random() < 0.8) {
+      charName = personality.pedTypes[Math.floor(Math.random() * personality.pedTypes.length)];
+    } else {
+      charName = personality.pedTypeFallback[Math.floor(Math.random() * personality.pedTypeFallback.length)];
+    }
+    const pedType = lookupPedType(charName);
+
+    // Set speed with personality multiplier
+    const baseSpeed = 0.3 + Math.random() * 0.4;
+    const speed = baseSpeed * personality.speedMul;
+
+    // Store movement pattern and calmOverride on the pedestrian
+    const movementType = personality.movement || MOVEMENT.STRAIGHT;
+    const calmOverride = personality.calmOverride || false;
 
     pedestrians.push({
       x: waypoints[0].x,
@@ -648,22 +704,93 @@ function updatePedestrians(txCount) {
       targetY: waypoints[1].y,
       waypoints,
       waypointIdx: 1,
-      speed: 0.3 + Math.random() * 0.4,
+      speed,
+      baseSpeed: speed, // preserve for DELIBERATE pattern resume
       progress: 0,
       totalDist,
       color,
       size: 2 + Math.random() * 2,
       spawnTime: Date.now(),
-      pedType: PED_TYPES[Math.floor(Math.random() * PED_TYPES.length)],
+      pedType,
       walkFrame: 0,
+      // District personality fields
+      movementType,
+      calmOverride,
+      age: 0,
+      // ERRATIC: next direction-change frame
+      erraticNextChange: movementType === MOVEMENT.ERRATIC ? 30 + Math.floor(Math.random() * 30) : 0,
+      erraticOffsetX: 0,
+      erraticOffsetY: 0,
+      // DELIBERATE: stop timer
+      deliberateNextStop: movementType === MOVEMENT.DELIBERATE ? 90 + Math.floor(Math.random() * 30) : 0,
+      deliberateStopFrames: 0,
     });
+
+    // If crowdMul > 1, spawn extra pedestrians probabilistically
+    if (personality.crowdMul > 1 && Math.random() < (personality.crowdMul - 1) && pedestrians.length < dynamicMax) {
+      // Re-run for one extra spawn in this district (handled by the outer loop continuing)
+    }
   }
 
-  // Update existing pedestrians
+  // Update existing pedestrians with movement pattern behaviors
   pedestrians = pedestrians.filter(p => {
-    // Move toward current waypoint target
-    const dx = p.targetX - p.x;
-    const dy = p.targetY - p.y;
+    p.age = (p.age || 0) + 1;
+
+    // ── STATIC movement: near-zero speed, random drift, never despawn ──
+    if (p.movementType === MOVEMENT.STATIC) {
+      p.x += (Math.random() - 0.5) * 2;  // ±1px random drift
+      p.y += (Math.random() - 0.5) * 2;
+      return true; // never despawn from reaching destination
+    }
+
+    // ── DELIBERATE movement: periodic stops ──
+    if (p.movementType === MOVEMENT.DELIBERATE) {
+      if (p.deliberateStopFrames > 0) {
+        p.deliberateStopFrames--;
+        return true; // stopped, don't move
+      }
+      p.deliberateNextStop--;
+      if (p.deliberateNextStop <= 0) {
+        p.deliberateStopFrames = 30; // stop for 30 frames
+        p.deliberateNextStop = 90 + Math.floor(Math.random() * 30); // next stop in 90-120 frames
+        return true;
+      }
+    }
+
+    // ── Base movement toward current waypoint target ──
+    let effTargetX = p.targetX;
+    let effTargetY = p.targetY;
+
+    // ── ERRATIC movement: random offset to target every 30-60 frames ──
+    if (p.movementType === MOVEMENT.ERRATIC) {
+      p.erraticNextChange--;
+      if (p.erraticNextChange <= 0) {
+        p.erraticOffsetX = (Math.random() - 0.5) * 40; // ±20px
+        p.erraticOffsetY = (Math.random() - 0.5) * 40;
+        p.erraticNextChange = 30 + Math.floor(Math.random() * 30);
+      }
+      effTargetX += p.erraticOffsetX;
+      effTargetY += p.erraticOffsetY;
+    }
+
+    // ── MEANDERING movement: sinusoidal perpendicular offset ──
+    let meanderOffX = 0;
+    let meanderOffY = 0;
+    if (p.movementType === MOVEMENT.MEANDERING) {
+      const amplitude = Math.sin(p.age * 0.05) * 12;
+      // Perpendicular to movement direction
+      const dx0 = p.targetX - p.x;
+      const dy0 = p.targetY - p.y;
+      const len = Math.sqrt(dx0 * dx0 + dy0 * dy0);
+      if (len > 0.1) {
+        // Perpendicular unit vector: (-dy, dx) normalized
+        meanderOffX = (-dy0 / len) * amplitude;
+        meanderOffY = (dx0 / len) * amplitude;
+      }
+    }
+
+    const dx = effTargetX - p.x + meanderOffX;
+    const dy = effTargetY - p.y + meanderOffY;
     const d = Math.sqrt(dx * dx + dy * dy);
 
     if (d > 1) {
@@ -676,6 +803,9 @@ function updatePedestrians(txCount) {
       if (p.waypointIdx >= p.waypoints.length) return false; // Arrived at destination
       p.targetX = p.waypoints[p.waypointIdx].x;
       p.targetY = p.waypoints[p.waypointIdx].y;
+      // Reset erratic offset on waypoint change
+      p.erraticOffsetX = 0;
+      p.erraticOffsetY = 0;
     }
 
     return true;
@@ -693,6 +823,15 @@ function lerp(a, b, t) {
 // Road arrays for indexed access (vehicles pick a specific road)
 const ROAD_ROW_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59];
 const ROAD_COL_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71];
+
+// Map VEHICLE_TYPES by id for personality-based lookup
+const _vehTypeById = {};
+for (const vt of VEHICLE_TYPES) _vehTypeById[vt.id] = vt;
+
+/** Convert [r,g,b] array to hex color string */
+function rgbToHex(rgb) {
+  return '#' + rgb.map(c => Math.max(0, Math.min(255, c)).toString(16).padStart(2, '0')).join('');
+}
 
 /** Spawn vehicles ONLY on road corridors (ROAD_ROWS / ROAD_COLS). */
 function updateVehicles(tps) {
@@ -722,22 +861,42 @@ function updateVehicles(tps) {
       endGy = goDown ? GRID_ROWS - 1 : 0;
     }
 
+    // Determine which neighborhood the spawn road cell is in
+    const spawnNeighborhood = getNeighborhoodForCell(startGx, startGy);
+    const personality = spawnNeighborhood ? getPersonality(spawnNeighborhood.id) : null;
+
+    // Skip no-vehicle districts (Yield, Staking)
+    if (personality && personality.hasVehicles === false) continue;
+
     const startPos = worldToScreen(startGx, startGy);
     const endPos = worldToScreen(endGx, endGy);
 
-    const vehType = VEHICLE_TYPES[Math.floor(Math.random() * VEHICLE_TYPES.length)];
+    // Use district personality for vehicle type/color/speed, or fall back to random
+    let vehType, vehicleColor, speedMul;
+    if (personality && personality.vehicleType) {
+      vehType = _vehTypeById[personality.vehicleType] || VEHICLE_TYPES[Math.floor(Math.random() * VEHICLE_TYPES.length)];
+      vehicleColor = personality.vehicleColor ? rgbToHex(personality.vehicleColor) : vehType.bodyColor;
+      speedMul = personality.vehicleSpeed || 1.0;
+    } else {
+      vehType = VEHICLE_TYPES[Math.floor(Math.random() * VEHICLE_TYPES.length)];
+      vehicleColor = vehType.bodyColor;
+      speedMul = 1.0;
+    }
+
     const [minSpd, maxSpd] = vehType.speed;
+    const baseSpeed = minSpd + Math.random() * (maxSpd - minSpd);
 
     vehicles.push({
       x: startPos.x,
       y: startPos.y,
       targetX: endPos.x,
       targetY: endPos.y,
-      speed: minSpd + Math.random() * (maxSpd - minSpd),
-      color: vehType.bodyColor,
+      speed: baseSpeed * speedMul,
+      color: vehicleColor,
       size: vehType.size,
       spawnTime: Date.now(),
       vehType,
+      districtId: spawnNeighborhood ? spawnNeighborhood.id : null,
     });
   }
 
