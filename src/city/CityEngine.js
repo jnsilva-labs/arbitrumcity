@@ -73,6 +73,22 @@ const FILLER_TYPES = [
   { type: 'residential', sprite: null, sizeTier: 'medium' },
 ];
 
+// Architectural styles per neighborhood — affects procedural building rendering
+export const NEIGHBORHOOD_STYLES = {
+  defi:        { roofStyle: 'pointed', windowDensity: 'high',  accentGlow: true,  baseHeight: 1.0 },
+  lending:     { roofStyle: 'flat',    windowDensity: 'high',  accentGlow: true,  baseHeight: 0.9 },
+  derivatives: { roofStyle: 'antenna', windowDensity: 'high',  accentGlow: true,  baseHeight: 1.1 },
+  options:     { roofStyle: 'pointed', windowDensity: 'medium', accentGlow: false, baseHeight: 0.85 },
+  yield:       { roofStyle: 'garden',  windowDensity: 'low',   accentGlow: false, baseHeight: 0.7 },
+  bridge:      { roofStyle: 'antenna', windowDensity: 'medium', accentGlow: true,  baseHeight: 1.0 },
+  gaming:      { roofStyle: 'neon',    windowDensity: 'high',  accentGlow: true,  baseHeight: 0.9 },
+  infra:       { roofStyle: 'flat',    windowDensity: 'medium', accentGlow: false, baseHeight: 1.1 },
+  rwa:         { roofStyle: 'flat',    windowDensity: 'low',   accentGlow: false, baseHeight: 0.8 },
+  governance:  { roofStyle: 'dome',    windowDensity: 'medium', accentGlow: false, baseHeight: 1.0 },
+  staking:     { roofStyle: 'pointed', windowDensity: 'medium', accentGlow: true,  baseHeight: 1.0 },
+  aggregator:  { roofStyle: 'neon',    windowDensity: 'high',  accentGlow: true,  baseHeight: 0.95 },
+};
+
 // ---------------------------------------------------------------------------
 // Neighborhoods — twelve districts that partition the 50x40 grid
 // ---------------------------------------------------------------------------
@@ -675,6 +691,7 @@ function initCity() {
         isSponsor: false,
         importanceScore: 0,
         sizeTier,
+        buildingStyle: Math.floor(Math.random() * 4), // 0-3 for within-neighborhood variety
       };
 
       grid[gy * GRID_COLS + gx] = building;

@@ -4,6 +4,7 @@ import {
   TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
   getPedestrians, getVehicles, SIZE_TIERS, getTierConfig,
+  NEIGHBORHOOD_STYLES,
 } from '../city/CityEngine';
 
 // ── Protocol Sprite Loader ──────────────────────────────────────────
@@ -79,11 +80,14 @@ function drawIsoDiamond(p, cx, cy, w, h, fillColor, strokeColor) {
 }
 
 // ── Isometric Box (procedural building fallback) ────────────────────
-function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul) {
+function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul, neighborhoodId, buildingStyle) {
   const hw = TILE_W / 2;
   const hh = TILE_H / 2;
   const boost = (activity || 0) * 40;
+  const style = (neighborhoodId && NEIGHBORHOOD_STYLES[neighborhoodId]) || {};
+  const variant = buildingStyle || 0;
 
+  // Neighborhood-influenced color mixing — each district has a unique feel
   const lr = Math.min(255, tint[0] * 0.12 + 12 + boost);
   const lg = Math.min(255, tint[1] * 0.12 + 16 + boost);
   const lb = Math.min(255, tint[2] * 0.12 + 30 + boost);
@@ -98,54 +102,128 @@ function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul) {
 
   p.noStroke();
 
+  // Width variation based on variant — some buildings are narrower, creating silhouette variety
+  const widthMod = [1.0, 0.75, 0.85, 0.65][variant];
+  const adjHW = hw * widthMod;
+
   // Left face
   p.fill(lr, lg, lb);
   p.beginShape();
-  p.vertex(cx - hw, cy);
-  p.vertex(cx, cy + hh);
-  p.vertex(cx, cy + hh - bh);
-  p.vertex(cx - hw, cy - bh);
+  p.vertex(cx - adjHW, cy);
+  p.vertex(cx, cy + hh * widthMod);
+  p.vertex(cx, cy + hh * widthMod - bh);
+  p.vertex(cx - adjHW, cy - bh);
   p.endShape(p.CLOSE);
 
   // Right face
   p.fill(rr, rg, rb);
   p.beginShape();
-  p.vertex(cx, cy + hh);
-  p.vertex(cx + hw, cy);
-  p.vertex(cx + hw, cy - bh);
-  p.vertex(cx, cy + hh - bh);
+  p.vertex(cx, cy + hh * widthMod);
+  p.vertex(cx + adjHW, cy);
+  p.vertex(cx + adjHW, cy - bh);
+  p.vertex(cx, cy + hh * widthMod - bh);
   p.endShape(p.CLOSE);
 
   // Top face
   p.fill(tr, tg, tb);
   p.beginShape();
-  p.vertex(cx, cy - hh - bh);
-  p.vertex(cx + hw, cy - bh);
-  p.vertex(cx, cy + hh - bh);
-  p.vertex(cx - hw, cy - bh);
+  p.vertex(cx, cy - hh * widthMod - bh);
+  p.vertex(cx + adjHW, cy - bh);
+  p.vertex(cx, cy + hh * widthMod - bh);
+  p.vertex(cx - adjHW, cy - bh);
   p.endShape(p.CLOSE);
+
+  // ── Roof decoration based on neighborhood style ──
+  const roofStyle = style.roofStyle || 'flat';
+
+  if (roofStyle === 'pointed' && bh > 20) {
+    // Pointed spire on top
+    p.fill(tint[0] * 0.3, tint[1] * 0.3, tint[2] * 0.3, 200);
+    p.triangle(
+      cx, cy - hh * widthMod - bh - 12,
+      cx - 4, cy - hh * widthMod - bh + 2,
+      cx + 4, cy - hh * widthMod - bh + 2
+    );
+  } else if (roofStyle === 'antenna' && bh > 20) {
+    // Antenna/tower on top
+    p.stroke(tint[0], tint[1], tint[2], 120);
+    p.strokeWeight(1);
+    p.line(cx, cy - hh * widthMod - bh, cx, cy - hh * widthMod - bh - 10);
+    // Blinking light
+    const blink = Math.sin(Date.now() * 0.005 + cx) > 0.3;
+    if (blink) {
+      p.noStroke();
+      p.fill(255, 50, 50, 200);
+      p.ellipse(cx, cy - hh * widthMod - bh - 10, 2, 2);
+    }
+    p.noStroke();
+  } else if (roofStyle === 'dome' && bh > 20) {
+    // Dome on top
+    p.fill(tint[0] * 0.2 + 20, tint[1] * 0.2 + 20, tint[2] * 0.2 + 40, 180);
+    p.arc(cx, cy - hh * widthMod - bh + 2, adjHW * 1.2, 10, p.PI, p.TWO_PI);
+  } else if (roofStyle === 'garden' && bh > 15) {
+    // Green rooftop garden
+    p.fill(30, 120 + Math.random() * 30, 40, 180);
+    p.beginShape();
+    p.vertex(cx, cy - hh * widthMod - bh);
+    p.vertex(cx + adjHW * 0.8, cy - bh + 1);
+    p.vertex(cx, cy + hh * widthMod - bh);
+    p.vertex(cx - adjHW * 0.8, cy - bh + 1);
+    p.endShape(p.CLOSE);
+  } else if (roofStyle === 'neon') {
+    // Neon edge glow on top
+    p.stroke(tint[0], tint[1], tint[2], 150 + boost * 2);
+    p.strokeWeight(1);
+    p.line(cx - adjHW, cy - bh, cx, cy - hh * widthMod - bh);
+    p.line(cx, cy - hh * widthMod - bh, cx + adjHW, cy - bh);
+    p.noStroke();
+  }
 
   // Edge highlights
   p.stroke(tint[0], tint[1], tint[2], 35 + boost * 1.5);
   p.strokeWeight(1);
-  p.line(cx - hw, cy, cx - hw, cy - bh);
-  p.line(cx + hw, cy, cx + hw, cy - bh);
-  p.line(cx, cy + hh, cx, cy + hh - bh);
+  p.line(cx - adjHW, cy, cx - adjHW, cy - bh);
+  p.line(cx + adjHW, cy, cx + adjHW, cy - bh);
+  p.line(cx, cy + hh * widthMod, cx, cy + hh * widthMod - bh);
   p.noStroke();
 
-  // Window glow dots (brighter at night)
+  // ── Windows — density and style vary by neighborhood ──
   const wm = windowMul ?? 1;
   const windowRows = Math.max(1, Math.floor(bh / 14));
   const glowAlpha = (100 + boost * 3) * wm;
+  const density = style.windowDensity || 'medium';
+
+  // Window arrangement varies by density
+  const windowCols = density === 'high' ? 3 : density === 'low' ? 1 : 2;
+
   for (let i = 0; i < windowRows; i++) {
-    const wy = cy + hh - bh + 6 + i * 12;
-    if (wy > cy + hh - 6) break;
-    p.fill(tint[0], tint[1], tint[2], glowAlpha);
-    p.rect(cx - hw + 8, wy, 3, 2);
-    p.rect(cx - hw + 18, wy, 3, 2);
-    p.fill(tint[0], tint[1], tint[2], glowAlpha * 0.7);
-    p.rect(cx + 6, wy, 3, 2);
-    p.rect(cx + 16, wy, 3, 2);
+    const wy = cy + hh * widthMod - bh + 6 + i * 12;
+    if (wy > cy + hh * widthMod - 6) break;
+
+    // Left face windows
+    for (let w = 0; w < windowCols; w++) {
+      const wx = cx - adjHW + 6 + w * 10;
+      if (wx < cx - 2) {
+        p.fill(tint[0], tint[1], tint[2], glowAlpha * (0.7 + Math.sin(i * 2.3 + w * 1.7) * 0.3));
+        p.rect(wx, wy, 3, 2);
+      }
+    }
+
+    // Right face windows
+    for (let w = 0; w < windowCols; w++) {
+      const wx = cx + 4 + w * 10;
+      if (wx < cx + adjHW - 4) {
+        p.fill(tint[0], tint[1], tint[2], glowAlpha * 0.7 * (0.6 + Math.sin(i * 1.9 + w * 2.1) * 0.4));
+        p.rect(wx, wy, 3, 2);
+      }
+    }
+  }
+
+  // ── Accent glow for high-tech neighborhoods ──
+  if (style.accentGlow && activity > 0.1) {
+    p.fill(tint[0], tint[1], tint[2], activity * 25);
+    p.noStroke();
+    p.ellipse(cx, cy - bh * 0.3, adjHW * 2, hh * 2);
   }
 }
 
@@ -575,10 +653,12 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               p.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - drawH, sw, drawH);
               p.noTint();
             } else {
-              // Procedural fallback — also scale by tier
-              const buildH = bh * ease * tierScale;
+              // Procedural fallback — also scale by tier + neighborhood height
+              const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
+              const heightMod = nStyle.baseHeight || 1.0;
+              const buildH = bh * ease * tierScale * heightMod;
               if (buildH > 1) {
-                drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul);
+                drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul, building.sector, building.buildingStyle);
               }
             }
 
