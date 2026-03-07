@@ -63,20 +63,20 @@ function buildSpriteMap() {
 
 const SPRITE_PATHS = buildSpriteMap();
 
-// ── Neighborhood ground tint ────────────────────────────────────────
+// ── Neighborhood ground tint (stronger, more saturated colors) ─────
 const NEIGHBORHOOD_TINT = {
-  defi:        [18, 100, 200],
-  lending:     [140, 50, 180],
-  derivatives: [200, 170, 40],
-  options:     [200, 30, 50],
-  yield:       [40, 180, 80],
-  bridge:      [0, 200, 255],
-  gaming:      [200, 0, 100],
-  infra:       [100, 160, 200],
-  rwa:         [200, 170, 40],
-  governance:  [33, 49, 71],
-  staking:     [30, 100, 255],
-  aggregator:  [255, 100, 50],
+  defi:        [30, 120, 255],
+  lending:     [170, 60, 220],
+  derivatives: [240, 200, 50],
+  options:     [240, 40, 60],
+  yield:       [50, 220, 100],
+  bridge:      [0, 220, 255],
+  gaming:      [240, 20, 130],
+  infra:       [100, 180, 230],
+  rwa:         [230, 190, 50],
+  governance:  [50, 70, 110],
+  staking:     [40, 130, 255],
+  aggregator:  [255, 120, 60],
 };
 
 // ── Isometric Diamond ───────────────────────────────────────────────
@@ -1330,7 +1330,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             if (neighborhood) {
               const nt = NEIGHBORHOOD_TINT[neighborhood.id];
               if (nt) {
-                const ntMul = 0.04 + dn.groundBoost;
+                const ntMul = 0.18 + dn.groundBoost * 1.5;
                 baseR += nt[0] * ntMul;
                 baseG += nt[1] * ntMul;
                 baseB += nt[2] * ntMul;
@@ -1338,33 +1338,172 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             }
 
             if (isRoad) {
-              // ── Road tiles: darker asphalt with lane markings ──
-              const roadChecker = checker ? 8 : 0;
-              const fillColor = isIntersection
-                ? [22 + roadChecker, 25 + roadChecker, 38 + roadChecker, 200]
-                : [18 + roadChecker, 22 + roadChecker, 34 + roadChecker, 190];
-              const strokeColor = [30, 35, 50, 60];
-              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
+              // ── Enhanced road tiles: asphalt with sidewalks & markings ──
+              const hw = TILE_W / 2;
+              const hh = TILE_H / 2;
+              const roadChecker = checker ? 6 : 0;
+              const sx = pos.x, sy = pos.y;
 
-              // Lane dashes (yellow center line)
-              if (!isIntersection && (gx + gy) % 4 < 2) {
-                const dashAlpha = 80 + dn.night * 40;
-                p.fill(200, 180, 50, dashAlpha);
+              // Base asphalt — slightly textured via checker
+              const fillColor = isIntersection
+                ? [26 + roadChecker, 28 + roadChecker, 40 + roadChecker, 220]
+                : [20 + roadChecker, 24 + roadChecker, 36 + roadChecker, 210];
+              drawIsoDiamond(p, sx, sy, TILE_W, TILE_H, fillColor, null);
+
+              // ── Sidewalk borders — light gray edges where roads border non-road tiles ──
+              const leftNeighborRoad  = roadCols.has(gx - 1) || roadRows.has(gy);
+              const rightNeighborRoad = roadCols.has(gx + 1) || roadRows.has(gy);
+              const topNeighborRoad   = roadRows.has(gy - 1) || roadCols.has(gx);
+              const botNeighborRoad   = roadRows.has(gy + 1) || roadCols.has(gx);
+
+              p.noFill();
+              p.strokeWeight(1.5);
+              const sidewalkAlpha = 55 + dn.night * 30;
+
+              // Draw sidewalk edge on the iso-diamond borders that face non-road tiles
+              // Top-left edge (faces tile at gx-1, gy-1)
+              if (!roadCols.has(gx - 1) && !roadRows.has(gy - 1)) {
+                p.stroke(140, 145, 160, sidewalkAlpha);
+                p.line(sx, sy - hh, sx - hw, sy);
+              }
+              // Top-right edge (faces tile at gx+1, gy-1)
+              if (!roadCols.has(gx + 1) && !roadRows.has(gy - 1)) {
+                p.stroke(140, 145, 160, sidewalkAlpha);
+                p.line(sx, sy - hh, sx + hw, sy);
+              }
+              // Bottom-left edge (faces tile at gx-1, gy+1)
+              if (!roadCols.has(gx - 1) && !roadRows.has(gy + 1)) {
+                p.stroke(120, 125, 140, sidewalkAlpha);
+                p.line(sx - hw, sy, sx, sy + hh);
+              }
+              // Bottom-right edge (faces tile at gx+1, gy+1)
+              if (!roadCols.has(gx + 1) && !roadRows.has(gy + 1)) {
+                p.stroke(120, 125, 140, sidewalkAlpha);
+                p.line(sx + hw, sy, sx, sy + hh);
+              }
+              p.noStroke();
+
+              // ── Crosswalk markings at intersections ──
+              if (isIntersection) {
+                const cwAlpha = 90 + dn.night * 50;
+                p.fill(220, 220, 220, cwAlpha);
                 p.noStroke();
-                if (isRoadH && (gy === 9 || gy === 19 || gy === 29)) {
-                  // Horizontal road center dash
-                  p.rect(pos.x - 4, pos.y - 0.5, 8, 1);
-                } else if (isRoadV && (gx === 12 || gx === 24 || gx === 37)) {
-                  // Vertical road center dash
-                  p.rect(pos.x - 0.5, pos.y - 4, 1, 8);
+                // Draw 3-4 parallel white stripes across the isometric diamond
+                for (let s = -2; s <= 2; s++) {
+                  const offset = s * 5;
+                  // Horizontal-oriented stripes (across the iso diamond)
+                  p.beginShape();
+                  p.vertex(sx + offset - 2, sy - 1);
+                  p.vertex(sx + offset + 2, sy - 1);
+                  p.vertex(sx + offset + 2, sy + 1);
+                  p.vertex(sx + offset - 2, sy + 1);
+                  p.endShape(p.CLOSE);
+                }
+                // Perpendicular set of stripes
+                for (let s = -2; s <= 2; s++) {
+                  const offset = s * 3;
+                  p.beginShape();
+                  p.vertex(sx - 1, sy + offset - 1.5);
+                  p.vertex(sx + 1, sy + offset - 1.5);
+                  p.vertex(sx + 1, sy + offset + 1.5);
+                  p.vertex(sx - 1, sy + offset + 1.5);
+                  p.endShape(p.CLOSE);
+                }
+              } else {
+                // ── Lane markings on straight road sections ──
+                const dashAlpha = 100 + dn.night * 50;
+
+                if (isRoadH && !isRoadV) {
+                  // Horizontal road — detect center rows for dashed yellow line
+                  const isCenterLane = (gy === 9 || gy === 19 || gy === 29);
+                  if (isCenterLane && (gx + gy) % 3 !== 0) {
+                    // Yellow dashed center line (isometric: runs left-right)
+                    p.fill(220, 200, 50, dashAlpha);
+                    p.noStroke();
+                    // Isometric-aligned dash: thin parallelogram
+                    p.beginShape();
+                    p.vertex(sx - 8, sy);
+                    p.vertex(sx - 4, sy - 1);
+                    p.vertex(sx + 8, sy);
+                    p.vertex(sx + 4, sy + 1);
+                    p.endShape(p.CLOSE);
+                  }
+                  // White edge line on outer lanes
+                  if ((gy === 10 || gy === 20 || gy === 30) && (gx + gy) % 5 < 3) {
+                    p.fill(180, 180, 190, dashAlpha * 0.5);
+                    p.noStroke();
+                    p.beginShape();
+                    p.vertex(sx - 6, sy + 2);
+                    p.vertex(sx - 3, sy + 1);
+                    p.vertex(sx + 6, sy + 2);
+                    p.vertex(sx + 3, sy + 3);
+                    p.endShape(p.CLOSE);
+                  }
+                }
+
+                if (isRoadV && !isRoadH) {
+                  // Vertical road — detect center cols for dashed yellow line
+                  const isCenterLane = (gx === 12 || gx === 24 || gx === 37);
+                  if (isCenterLane && (gx + gy) % 3 !== 0) {
+                    // Yellow dashed center line (isometric: runs up-down)
+                    p.fill(220, 200, 50, dashAlpha);
+                    p.noStroke();
+                    p.beginShape();
+                    p.vertex(sx, sy - 6);
+                    p.vertex(sx + 1, sy - 3);
+                    p.vertex(sx, sy + 6);
+                    p.vertex(sx - 1, sy + 3);
+                    p.endShape(p.CLOSE);
+                  }
+                  // White edge line on outer lanes
+                  if ((gx === 11 || gx === 23 || gx === 36) && (gx + gy) % 5 < 3) {
+                    p.fill(180, 180, 190, dashAlpha * 0.5);
+                    p.noStroke();
+                    p.beginShape();
+                    p.vertex(sx - 2, sy - 4);
+                    p.vertex(sx - 3, sy - 2);
+                    p.vertex(sx - 2, sy + 4);
+                    p.vertex(sx - 1, sy + 2);
+                    p.endShape(p.CLOSE);
+                  }
                 }
               }
 
-              // Intersection crosswalk markings
-              if (isIntersection && (gx + gy) % 2 === 0) {
-                p.fill(200, 200, 200, 50);
+              // ── Neighborhood border glow on road tiles ──
+              if (neighborhood) {
+                const nb = neighborhood.bounds;
+                const cr = parseInt(neighborhood.color.slice(1, 3), 16);
+                const cg = parseInt(neighborhood.color.slice(3, 5), 16);
+                const cb = parseInt(neighborhood.color.slice(5, 7), 16);
+                const glowAlpha = 70 + dn.night * 40;
+
+                p.strokeWeight(2);
+
+                // Left boundary of neighborhood (gx === nb.x1)
+                if (gx === nb.x1) {
+                  p.stroke(cr, cg, cb, glowAlpha);
+                  p.line(sx, sy - hh, sx - hw, sy);
+                  p.line(sx - hw, sy, sx, sy + hh);
+                }
+                // Right boundary (gx === nb.x2)
+                if (gx === nb.x2) {
+                  p.stroke(cr, cg, cb, glowAlpha);
+                  p.line(sx, sy - hh, sx + hw, sy);
+                  p.line(sx + hw, sy, sx, sy + hh);
+                }
+                // Top boundary (gy === nb.y1)
+                if (gy === nb.y1) {
+                  p.stroke(cr, cg, cb, glowAlpha);
+                  p.line(sx, sy - hh, sx - hw, sy);
+                  p.line(sx, sy - hh, sx + hw, sy);
+                }
+                // Bottom boundary (gy === nb.y2)
+                if (gy === nb.y2) {
+                  p.stroke(cr, cg, cb, glowAlpha);
+                  p.line(sx - hw, sy, sx, sy + hh);
+                  p.line(sx + hw, sy, sx, sy + hh);
+                }
                 p.noStroke();
-                p.rect(pos.x - 6, pos.y - 1, 12, 2);
               }
             } else {
               // ── Regular ground tiles ──
