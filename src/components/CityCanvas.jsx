@@ -1902,13 +1902,15 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const pos = worldToScreen(building.gridX, building.gridY);
           const bh = BUILDING_HEIGHTS[building.type] || 80;
           const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const tierScale = td.spriteScale;
+          const tierScale = td.spriteScale; // legacy compat for procedural fallback
 
           const sprite = getSprite(building.sprite);
 
           if (sprite) {
-            const sw = sprite.width * tierScale;
-            const sh = sprite.height * tierScale;
+            // Normalize: every building in a tier renders at exactly targetHeight
+            const renderScale = td.targetHeight / sprite.height;
+            const sw = sprite.width * renderScale;
+            const sh = td.targetHeight;
 
             // Sponsor buildings: always full brightness
             if (building.isSponsor) {
@@ -1923,7 +1925,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             // Procedural fallback
             const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
             const heightMod = nStyle.baseHeight || 1.0;
-            const buildH = bh * tierScale * heightMod;
+            const buildH = td.targetHeight * heightMod;
             if (buildH > 1) {
               drawIsoBox(bg, pos.x, pos.y, buildH, building.tint, building.activity, 0.6, building.sector, building.buildingStyle);
             }
