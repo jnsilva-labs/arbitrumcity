@@ -10,8 +10,8 @@ import { ParticleSystem } from './city/ParticleSystem';
 import { WeatherSystem } from './city/WeatherSystem';
 import { generateMockBlock, generateMockDuneData } from './utils/mockData';
 import CityCanvas from './components/CityCanvas';
-import DataPanel from './components/DataPanel';
-import StatsPanel from './components/StatsPanel';
+// import DataPanel from './components/DataPanel';
+// import StatsPanel from './components/StatsPanel';
 import SnapshotModal from './components/SnapshotModal';
 
 export default function App() {
@@ -195,7 +195,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden" style={{ background: 'var(--bg)' }}>
+    <div className="h-screen w-screen relative overflow-hidden" style={{ background: 'var(--bg)' }}>
       {/* ── CRT Scanline + Vignette overlays ── */}
       <div className="scanline-overlay" />
       <div className="vignette-overlay" />
@@ -209,20 +209,26 @@ export default function App() {
         </div>
       )}
 
-      {/* ── Header ── */}
+      {/* ── Full-screen city canvas ── */}
+      <CityCanvas
+        ref={canvasRef}
+        buildings={buildingsRef.current}
+        particles={particlesRef.current}
+        globalFlash={globalFlash}
+        weather={weatherRef.current}
+      />
+
+      {/* ── Floating HUD (transparent, over the city) ── */}
       <header
-        className="flex items-center justify-between px-4 shrink-0"
+        className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-4"
         style={{
-          height: 48,
-          background: 'var(--panel-bg)',
-          borderBottom: 'none',
-          position: 'relative',
+          height: 40,
+          background: 'linear-gradient(to bottom, rgba(13,26,45,0.85), rgba(13,26,45,0))',
+          pointerEvents: 'none',
         }}
       >
-        {/* Animated gradient border at bottom of header */}
-        <div className="header-gradient-border" />
-        <div className="flex items-center gap-3">
-          <span className="font-pixel text-xs" style={{ color: '#12AAFF', textShadow: '0 0 8px rgba(18,170,255,0.4)' }}>
+        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto' }}>
+          <span className="font-pixel text-[9px]" style={{ color: '#12AAFF', textShadow: '0 0 8px rgba(18,170,255,0.4)' }}>
             ARBITRUM CITY
           </span>
           {useMock && (
@@ -235,27 +241,24 @@ export default function App() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="font-mono text-xs" style={{ color: 'var(--text-dim)' }}>
-            {updatedAgo > 0 ? `${updatedAgo}s ago` : ''}
+        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto' }}>
+          <span className="font-mono text-[9px]" style={{ color: 'var(--text-dim)' }}>
+            {blockData?.gasPrice ? `\u26FD ${blockData.gasPrice.toFixed(2)} gwei` : ''}
           </span>
-          <span className="text-[10px]" style={{ color: 'var(--text-dim)' }}>
-            {weatherRef.current.getIcon()} {weatherRef.current.getLabel()}
-          </span>
-          <span className="font-pixel text-[10px]" style={{ color: 'var(--text-bright)' }}>
+          <span className="font-pixel text-[9px]" style={{ color: 'var(--text-bright)' }}>
             Block #{blockData?.blockNumber || '---'}
           </span>
           <span className="flex items-center gap-1">
             <span
               className="live-pulse inline-block"
               style={{
-                width: 6,
-                height: 6,
+                width: 5,
+                height: 5,
                 borderRadius: '50%',
                 background: isLive && !useMock ? '#27AE60' : 'var(--amber)',
               }}
             />
-            <span className="font-pixel text-[7px]" style={{
+            <span className="font-pixel text-[6px]" style={{
               color: isLive && !useMock ? '#27AE60' : 'var(--amber)',
             }}>
               {isLive && !useMock ? 'LIVE' : 'DEMO'}
@@ -264,33 +267,28 @@ export default function App() {
         </div>
       </header>
 
-      {/* ── Main Content ── */}
-      <div className="flex flex-1 min-h-0">
-        {/* Left Panel */}
-        <DataPanel
-          blockData={blockData}
-          recentTxs={recentTxs}
-          protocolActivity={protocolActivity}
-        />
-
-        {/* Center Canvas */}
-        <CityCanvas
-          ref={canvasRef}
-          buildings={buildingsRef.current}
-          particles={particlesRef.current}
-          globalFlash={globalFlash}
-          weather={weatherRef.current}
-        />
-
-        {/* Right Panel */}
-        <StatsPanel
-          cityStats={cityStats}
-          blockData={blockData}
-          sparklineData={sparklineData}
-          events={events}
-          onSnapshot={handleSnapshot}
-          duneData={duneData}
-        />
+      {/* ── Bottom sponsor bar (floating, transparent) ── */}
+      <div
+        className="absolute bottom-0 left-0 right-0 z-10 flex items-center justify-center gap-6 px-4"
+        style={{
+          height: 28,
+          background: 'linear-gradient(to top, rgba(13,26,45,0.85), rgba(13,26,45,0))',
+          pointerEvents: 'none',
+        }}
+      >
+        <span className="font-mono text-[7px]" style={{ color: 'var(--text-dim)' }}>Powered by</span>
+        {[
+          { name: 'ALCHEMY', color: '#12AAFF' },
+          { name: 'DUNE', color: '#FF8C32' },
+          { name: 'LAYERZERO', color: '#FFFFFF' },
+          { name: 'GMX', color: '#2E42F8' },
+          { name: 'ROBINHOOD', color: '#00C850' },
+          { name: 'FHENIX', color: '#9400D3' },
+        ].map(s => (
+          <span key={s.name} className="font-pixel text-[7px]" style={{ color: s.color, opacity: 0.8 }}>
+            {s.name}
+          </span>
+        ))}
       </div>
 
       {/* ── Snapshot Modal ── */}

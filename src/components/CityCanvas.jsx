@@ -658,65 +658,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           currentWeather.render(p, cam.x, cam.y, p.width, p.height);
         }
 
-        // ── Sponsor bar (bottom of screen — Arbitrum branded) ──
-        const barH = 26;
-        const barY = p.height - barH;
-        p.fill(13, 26, 45, 235);
-        p.noStroke();
-        p.rect(0, barY, p.width, barH);
-        // Arbitrum blue gradient top border
-        for (let gx = 0; gx < p.width; gx += 2) {
-          const gProgress = gx / p.width;
-          const gR = lerp(18, 229, gProgress);
-          const gG = lerp(170, 115, gProgress);
-          const gB = lerp(255, 16, gProgress);
-          p.stroke(gR, gG, gB, 120);
-          p.strokeWeight(1);
-          p.point(gx, barY);
-        }
-        p.noStroke();
-
-        p.textAlign(p.CENTER, p.CENTER);
-        p.textFont('monospace');
-        p.textSize(8);
-        p.fill(104, 137, 170, 180);
-        p.text('Powered by:', 55, barY + barH / 2);
-
-        const sponsors = [
-          { name: 'ALCHEMY', color: [18, 170, 255] },
-          { name: 'DUNE', color: [255, 140, 50] },
-          { name: 'LAYERZERO', color: [255, 255, 255] },
-          { name: 'GMX', color: [46, 66, 248] },
-          { name: 'ROBINHOOD', color: [0, 200, 80] },
-          { name: 'FHENIX', color: [148, 0, 211] },
-        ];
-        const startX = 130;
-        const spacing = (p.width - 180) / sponsors.length;
-        for (let i = 0; i < sponsors.length; i++) {
-          const s = sponsors[i];
-          const sx = startX + i * spacing;
-          const pulse = 0.7 + Math.sin(fc * 0.02 + i * 1.2) * 0.3;
-          p.fill(s.color[0], s.color[1], s.color[2], 200 * pulse);
-          p.textSize(8);
-          p.text(s.name, sx, barY + barH / 2);
-        }
-
-        // ── HUD overlay ──
-        p.noStroke();
-        p.fill(90, 113, 148, 60);
-        p.textAlign(p.LEFT, p.BOTTOM);
-        p.textFont('monospace');
-        p.textSize(9);
-        const phaseIcon = dn.phase === 'DAY' ? '\u2600' : dn.phase === 'NIGHT' ? '\u263E' : dn.phase === 'DAWN' ? '\u2600\u2191' : '\u263E\u2191';
-        const zoomPct = Math.round(scaleRef.current * 100);
-        p.text(`${phaseIcon} ${dn.phase}  |  Scroll to zoom (${zoomPct}%)  |  Drag to explore`, 12, barY - 8);
-
-        // Pedestrian/vehicle count
-        const pedCount = currentPedestrians ? currentPedestrians.length : 0;
-        const vehCount = currentVehicles ? currentVehicles.length : 0;
-        p.textAlign(p.RIGHT, p.BOTTOM);
-        p.fill(90, 113, 148, 80);
-        p.text(`${pedCount} citizens | ${vehCount} vehicles`, p.width - 12, barY - 8);
       };
 
       // ── Camera drag controls ──
@@ -787,8 +728,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   return (
     <div
       ref={containerRef}
-      className="flex-1 h-full"
-      style={{ background: 'var(--bg)', overflow: 'hidden', cursor: 'grab' }}
+      style={{ width: '100%', height: '100%', background: 'var(--bg)', overflow: 'hidden', cursor: 'grab' }}
     />
   );
 });
