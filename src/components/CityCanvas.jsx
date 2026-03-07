@@ -1178,7 +1178,7 @@ function drawStars(p, stars, fc) {
 }
 
 // ── React Component ─────────────────────────────────────────────────
-const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather }, ref) {
+const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats }, ref) {
   const containerRef = useRef(null);
   const p5Ref = useRef(null);
   const starsRef = useRef(null);
@@ -1203,10 +1203,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const particlesRef = useRef(particles);
   const globalFlashRef = useRef(globalFlash);
   const weatherRef = useRef(weather);
+  const blockDataRef = useRef(blockData);
+  const cityStatsRef = useRef(cityStats);
   buildingsRef.current = buildings;
   particlesRef.current = particles;
   globalFlashRef.current = globalFlash;
   weatherRef.current = weather;
+  blockDataRef.current = blockData;
+  cityStatsRef.current = cityStats;
 
   useImperativeHandle(ref, () => ({
     capture: (blockNumber) => {
@@ -1312,6 +1316,19 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             p.fill(180, 220, 255, twinkle * dn.starAlpha * 255);
             p.rect(star.x, star.y, star.size, star.size);
           }
+        }
+
+        // ── ETH price sky tint (subtle ambient mood indicator) ──
+        const ethDir = blockDataRef.current?.ethPriceChange || 0;
+        if (Math.abs(ethDir) > 0.5) {
+          p.noStroke();
+          const alpha = Math.min(Math.abs(ethDir) * 2, 12);
+          if (ethDir > 0) {
+            p.fill(0, 255, 100, alpha); // subtle green tint when price up
+          } else {
+            p.fill(255, 50, 50, alpha); // subtle red tint when price down
+          }
+          p.rect(0, 0, p.width, p.height);
         }
 
         // ── Camera flyTo animation (smooth lerp) ──
@@ -1888,7 +1905,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const currentPedestrians = getPedestrians();
         const currentScale = scaleRef.current;
         if (currentPedestrians && currentPedestrians.length > 0) {
-          for (const ped of currentPedestrians) {
+          for (let pedIdx = 0; pedIdx < currentPedestrians.length; pedIdx++) {
+            const ped = currentPedestrians[pedIdx];
             const age = Date.now() - ped.spawnTime;
             const fadeIn = Math.min(age / 300, 1);
             const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
@@ -1904,7 +1922,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               const dirIdx = (ddx === 0 && ddy === 0) ? 0 : movementToDirectionIndex(ddx, ddy);
 
               // Walk animation frame (offset by ped index for variety)
-              const pedIdx = currentPedestrians.indexOf(ped);
               const frameIdx = Math.floor(fc / 8 + pedIdx) % WALK_FRAME_COUNT;
 
               // Try to get the sprite
@@ -2175,6 +2192,18 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               const buildH = bh * ease * tierScale * heightMod;
               if (buildH > 1) {
                 drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul, building.sector, building.buildingStyle);
+              }
+            }
+
+            // ── TVL prosperity glow (warm golden overlay on active protocol buildings) ──
+            if (building.protocol && scale >= 0.7) {
+              const totalTvl = cityStatsRef.current?.totalTvl || 0;
+              const prosperity = Math.min(1, totalTvl / 15_000_000_000); // normalize against $15B
+              if (prosperity > 0.2) {
+                const glowAlpha = (prosperity - 0.2) * 8; // very subtle: max ~6.4
+                p.fill(255, 200, 50, glowAlpha);
+                p.noStroke();
+                p.ellipse(pos.x, pos.y - bh * 0.3 * tierScale, scaledTileW * 1.2, scaledTileH * 2);
               }
             }
 

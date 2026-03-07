@@ -213,6 +213,28 @@ export default function SnapshotModal({ blockData, cityStats, onClose, onDownloa
                 value: cityStats?.activeProtocols ?? 0,
                 color: 'var(--arb-teal)',
               },
+              {
+                label: 'ETH PRICE',
+                value: blockData?.ethPrice
+                  ? `$${blockData.ethPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : '---',
+                color: '#9B59B6',
+              },
+              {
+                label: 'MARKET MOOD',
+                value: (blockData?.ethPriceChange ?? 0) >= 0 ? 'BULLISH' : 'BEARISH',
+                color: (blockData?.ethPriceChange ?? 0) >= 0 ? 'var(--arb-green)' : '#FF007A',
+              },
+              {
+                label: 'CITY ACTIVITY',
+                value: `${(cityStats?.activePedestrians || 0) + (cityStats?.activeVehicles || 0)} ENTITIES`,
+                color: 'var(--arb-blue)',
+              },
+              {
+                label: 'TX VOLUME',
+                value: blockData?.transactionCount?.toLocaleString() ?? '---',
+                color: 'var(--arb-orange)',
+              },
             ].map(({ label, value, color }) => (
               <div key={label}>
                 <div

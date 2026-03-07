@@ -338,6 +338,7 @@ export function getCityStats() {
     activeProtocols: PROTOCOL_BUILDINGS.length,
     activePedestrians: pedestrians.length,
     activeVehicles: vehicles.length,
+    totalTvl: Object.values(liveTvlData).reduce((sum, v) => sum + (v || 0), 0),
   };
 }
 

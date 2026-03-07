@@ -218,6 +218,8 @@ export default function App() {
         particles={particlesRef.current}
         globalFlash={globalFlash}
         weather={weatherRef.current}
+        blockData={blockData}
+        cityStats={cityStats}
       />
 
       {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
