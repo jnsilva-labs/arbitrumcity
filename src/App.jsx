@@ -1,14 +1,15 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Component } from 'react';
 import { useAlchemy } from './hooks/useAlchemy';
-import { useDune } from './hooks/useDune';
+// useDune removed — all Dune queries return 404. Data now derived from Alchemy.
 import {
   processBlock, getBuildings, getCityStats, damageRandomBuilding,
-  worldToScreen, BUILDING_HEIGHTS, pulseProtocol,
+  worldToScreen, BUILDING_HEIGHTS, pulseProtocol, DEFAULT_TVL,
+  getNeighborhoodForCell, updateTVL,
 } from './city/CityEngine';
 import { detectEvents } from './city/EventDetector';
 import { ParticleSystem } from './city/ParticleSystem';
 import { WeatherSystem } from './city/WeatherSystem';
-import { generateMockBlock, generateMockDuneData } from './utils/mockData';
+import { generateMockBlock } from './utils/mockData';
 import CityCanvas from './components/CityCanvas';
 // import DataPanel from './components/DataPanel';
 // import StatsPanel from './components/StatsPanel';
@@ -16,10 +17,17 @@ import SnapshotModal from './components/SnapshotModal';
 import TickerTape from './components/TickerTape';
 import CityNav from './components/CityNav';
 
+class NavErrorBoundary extends Component {
+  constructor(props) { super(props); this.state = { hasError: false, error: null }; }
+  static getDerivedStateFromError(error) { return { hasError: true, error }; }
+  componentDidCatch(error, info) { console.error('CityNav crashed:', error.message, error.stack); }
+  render() { return this.state.hasError ? null : this.props.children; }
+}
+
 export default function App() {
   // Data hooks
   const { blockData: liveBlockData, recentTxs: liveRecentTxs, isLive } = useAlchemy();
-  const duneHook = useDune();
+  // Dune removed — data derived from Alchemy block data
 
   // State
   const [blockData, setBlockData] = useState(null);
@@ -30,8 +38,12 @@ export default function App() {
   const [showSnapshot, setShowSnapshot] = useState(false);
   const [captureFlash, setCaptureFlash] = useState(false);
   const [useMock, setUseMock] = useState(!isLive);
-  const [updatedAgo, setUpdatedAgo] = useState(0);
-  const [mockDuneData, setMockDuneData] = useState(null);
+
+  // mockDuneData removed — Dune no longer used
+
+  // Hovered building for tooltip
+  const [hoveredBuilding, setHoveredBuilding] = useState(null);
+  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
 
   // Refs
   const previousBlockRef = useRef(null);
@@ -40,29 +52,22 @@ export default function App() {
   const canvasRef = useRef(null);
   const buildingsRef = useRef([]);
   const mockIntervalRef = useRef(null);
+  const blockTimesRef = useRef([]);
 
-  // Generate mock dune data once when in mock mode
-  useEffect(() => {
-    if (useMock && !mockDuneData) {
-      setMockDuneData(generateMockDuneData());
-    }
-  }, [useMock, mockDuneData]);
-
-  // Dune data — pick mock or live
-  const sparklineData = useMock
-    ? (mockDuneData?.sparklineData || [])
-    : (duneHook.sparklineData || []);
-
-  const duneData = useMock
-    ? { topProtocols: mockDuneData?.topProtocols || [], activeUsers: mockDuneData?.activeUsers || 0 }
-    : { topProtocols: duneHook.topProtocols || [], activeUsers: duneHook.activeUsers || 0 };
+  // Derived stats from Alchemy block data (replaces Dune)
+  const activeProtocolCount = blockData?.activeProtocolCount || 0;
+  const volumeUsd = blockData?.volumeUsd || 0;
+  const tvlEstimate = blockData?.tvlEstimate || 0;
 
   // Protocol activity from latest block
   const protocolActivity = blockData?.protocolTxCounts || {};
 
   // Process a new block (from either live or mock data)
   const handleNewBlock = useCallback((newBlockData, newTxs) => {
-    // Update weather based on gas price
+    // Update weather: ETH price is primary driver, gas is secondary modifier
+    if (newBlockData.ethPriceChange !== undefined) {
+      weatherRef.current.updateEthPrice(newBlockData.ethPriceChange);
+    }
     weatherRef.current.updateGas(newBlockData.gasPrice);
 
     // Add building to isometric grid
@@ -132,6 +137,23 @@ export default function App() {
     if (newEvents.length > 0) {
       setEvents(prev => [...newEvents, ...prev].slice(0, 8));
     }
+
+    // Track block timing for weather modifier
+    blockTimesRef.current.push(Date.now());
+    if (blockTimesRef.current.length > 10) blockTimesRef.current.shift();
+
+    if (blockTimesRef.current.length > 1) {
+      const times = blockTimesRef.current;
+      const avgInterval = (times[times.length - 1] - times[0]) / (times.length - 1);
+      const expectedInterval = 250; // Arbitrum ~250ms blocks
+      const deviation = (avgInterval - expectedInterval) / expectedInterval;
+      weatherRef.current.updateBlockTiming(deviation);
+    }
+
+    // TVL → district density
+    if (newBlockData.tvlEstimate) {
+      updateTVL(newBlockData.tvlEstimate);
+    }
   }, []);
 
   // Live data: process when new block arrives from Alchemy
@@ -161,15 +183,6 @@ export default function App() {
     };
   }, [useMock, handleNewBlock]);
 
-  // Track "updated X seconds ago"
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (blockData?.timestamp) {
-        setUpdatedAgo(Math.floor((Date.now() - blockData.timestamp) / 1000));
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [blockData]);
 
   // Toggle mock/live with 'M' key
   useEffect(() => {
@@ -180,6 +193,11 @@ export default function App() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  const handleHoverBuilding = useCallback((building, mouseX, mouseY) => {
+    setHoveredBuilding(building);
+    if (building) setTooltipPos({ x: mouseX, y: mouseY });
   }, []);
 
   const handleSnapshot = () => {
@@ -220,10 +238,11 @@ export default function App() {
         weather={weatherRef.current}
         blockData={blockData}
         cityStats={cityStats}
+        onHoverBuilding={handleHoverBuilding}
       />
 
       {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
-      <CityNav canvasRef={canvasRef} />
+      <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary>
 
       {/* ── Floating HUD (transparent, over the city) ── */}
       <header
@@ -274,6 +293,87 @@ export default function App() {
         </div>
       </header>
 
+      {/* ── Floating Chain Stats (left edge) ── */}
+      {blockData && (
+        <div
+          className="absolute left-3 z-10 font-mono"
+          style={{
+            top: 48,
+            pointerEvents: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          {/* ETH Price */}
+          {blockData.ethPrice > 0 && (
+            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
+              <span style={{ color: 'var(--text-dim)' }}>ETH</span>
+              <span style={{ color: '#2BC672', textShadow: '0 0 6px rgba(43,198,114,0.3)' }}>
+                ${blockData.ethPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </span>
+              {blockData.ethPriceChange24h !== 0 && (
+                <span style={{
+                  color: blockData.ethPriceChange24h > 0 ? '#2BC672' : '#FF4466',
+                  fontSize: 7,
+                }}>
+                  {blockData.ethPriceChange24h > 0 ? '+' : ''}{blockData.ethPriceChange24h.toFixed(1)}%
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* TPS */}
+          <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+            <span style={{ color: 'var(--text-dim)' }}>TXs</span>
+            <span style={{ color: '#12AAFF' }}>
+              {blockData.transactionCount || 0}
+            </span>
+          </div>
+
+          {/* Active Protocols */}
+          {activeProtocolCount > 0 && (
+            <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+              <span style={{ color: 'var(--text-dim)' }}>Protocols</span>
+              <span style={{ color: '#E57310' }}>
+                {activeProtocolCount}
+              </span>
+            </div>
+          )}
+
+          {/* Volume */}
+          {volumeUsd > 0 && (
+            <div className="flex items-center gap-1.5" style={{ fontSize: 8 }}>
+              <span style={{ color: 'var(--text-dim)' }}>Vol</span>
+              <span style={{ color: '#FFD700' }}>
+                ${volumeUsd >= 1000000
+                  ? (volumeUsd / 1000000).toFixed(1) + 'M'
+                  : volumeUsd >= 1000
+                    ? (volumeUsd / 1000).toFixed(0) + 'K'
+                    : volumeUsd.toFixed(0)
+                }
+              </span>
+            </div>
+          )}
+
+          {/* Swaps / Bridges */}
+          {(blockData.swapCount > 0 || blockData.bridgeCount > 0) && (
+            <div className="flex items-center gap-2" style={{ fontSize: 7 }}>
+              {blockData.swapCount > 0 && (
+                <span style={{ color: '#12AAFF' }}>
+                  {blockData.swapCount} swaps
+                </span>
+              )}
+              {blockData.bridgeCount > 0 && (
+                <span style={{ color: '#00D4AA' }}>
+                  {blockData.bridgeCount} bridges
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── Ticker Tape (scrolling event feed) ── */}
       <TickerTape
         events={events}
@@ -304,6 +404,97 @@ export default function App() {
           </span>
         ))}
       </div>
+
+      {/* ── Building Tooltip ── */}
+      {hoveredBuilding && (
+        <div
+          className="fixed z-50 pointer-events-none"
+          style={{
+            left: Math.min(tooltipPos.x + 16, window.innerWidth - 260),
+            top: Math.max(tooltipPos.y - 10, 8),
+          }}
+        >
+          <div
+            className="rounded-lg border px-3 py-2.5 font-mono text-[10px] leading-relaxed shadow-xl"
+            style={{
+              background: 'rgba(8, 11, 20, 0.92)',
+              backdropFilter: 'blur(8px)',
+              borderColor: `rgb(${hoveredBuilding.tint.join(',')})`,
+              minWidth: 180,
+              maxWidth: 240,
+            }}
+          >
+            {/* Protocol name */}
+            <div className="flex items-center gap-1.5 mb-1">
+              <span
+                className="font-pixel text-[11px] font-bold"
+                style={{ color: `rgb(${hoveredBuilding.tint.join(',')})` }}
+              >
+                {hoveredBuilding.protocol}
+              </span>
+              {hoveredBuilding.isSponsor && (
+                <span className="text-[7px] px-1 py-0.5 rounded" style={{
+                  background: 'rgba(255,215,0,0.2)',
+                  color: '#FFD700',
+                  border: '1px solid rgba(255,215,0,0.3)',
+                }}>
+                  SPONSOR
+                </span>
+              )}
+            </div>
+
+            {/* Sector / neighborhood */}
+            <div className="text-[9px] mb-1.5" style={{ color: 'var(--text-dim)' }}>
+              {(() => {
+                const hood = getNeighborhoodForCell(hoveredBuilding.gridX, hoveredBuilding.gridY);
+                return hood ? hood.name : hoveredBuilding.sector;
+              })()}
+              {' \u00B7 '}
+              <span style={{ color: 'var(--text-bright)' }}>
+                {hoveredBuilding.type}
+              </span>
+            </div>
+
+            {/* TVL */}
+            {DEFAULT_TVL[hoveredBuilding.protocol] && (
+              <div className="flex justify-between text-[9px]">
+                <span style={{ color: 'var(--text-dim)' }}>TVL</span>
+                <span style={{ color: '#2BC672' }}>
+                  ${DEFAULT_TVL[hoveredBuilding.protocol] >= 1000
+                    ? (DEFAULT_TVL[hoveredBuilding.protocol] / 1000).toFixed(1) + 'B'
+                    : DEFAULT_TVL[hoveredBuilding.protocol] + 'M'}
+                </span>
+              </div>
+            )}
+
+            {/* Activity */}
+            {hoveredBuilding.activity > 0 && (
+              <div className="flex items-center gap-1.5 mt-1">
+                <span className="text-[9px]" style={{ color: 'var(--text-dim)' }}>Activity</span>
+                <div className="flex-1 h-1 rounded-full" style={{ background: 'rgba(255,255,255,0.1)' }}>
+                  <div
+                    className="h-1 rounded-full"
+                    style={{
+                      width: `${Math.min(100, hoveredBuilding.activity * 100)}%`,
+                      background: `rgb(${hoveredBuilding.tint.join(',')})`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* TX count */}
+            {hoveredBuilding.txCount > 0 && (
+              <div className="flex justify-between text-[9px] mt-0.5">
+                <span style={{ color: 'var(--text-dim)' }}>Transactions</span>
+                <span style={{ color: 'var(--text-bright)' }}>
+                  {hoveredBuilding.txCount.toLocaleString()}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Snapshot Modal ── */}
       {showSnapshot && (

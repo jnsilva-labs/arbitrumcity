@@ -1229,6 +1229,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
   // Block pulse ripple — heartbeat effect on each new block
   const blockPulseRef = useRef({ active: false, startTime: 0, gasPrice: 0, blockNumber: 0 });
+  const confettiRef = useRef([]);
 
   // Pre-rendered buffers (Layer 0 ground + Layer 1 buildings)
   const groundBufferRef = useRef(null);
@@ -1272,6 +1273,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
       active: true,
       startTime: Date.now(),
       gasPrice: blockData.gasPrice || 0,
+      transactionCount: blockData.transactionCount || 0,
       blockNumber: blockData.blockNumber,
     };
   }
@@ -1906,18 +1908,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── ETH price sky tint (subtle ambient mood indicator) ──
-        const ethDir = blockDataRef.current?.ethPriceChange || 0;
-        if (Math.abs(ethDir) > 0.5) {
-          p.noStroke();
-          const alpha = Math.min(Math.abs(ethDir) * 2, 12);
-          if (ethDir > 0) {
-            p.fill(0, 255, 100, alpha); // subtle green tint when price up
-          } else {
-            p.fill(255, 50, 50, alpha); // subtle red tint when price down
-          }
-          p.rect(0, 0, p.width, p.height);
-        }
+        // ETH price sky tint moved to screen-space overlay after p.pop() (Task 10)
 
         // ── Camera flyTo animation (smooth lerp) ──
         const camTarget = cameraTargetRef.current;
@@ -1984,10 +1975,14 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.ellipse(gridCenter.x, gridCenter.y - 40, r * 5, r * 2.5);
         }
 
+        // ── City brightness (txCount driven) ──
+        const txCount = blockDataRef.current?.transactionCount || 0;
+        const cityBrightness = Math.min(1.0, 0.2 + txCount / 400);
+
         // ── Layer 0: Ground buffer (pre-rendered outskirts + ground tiles) ──
         if (groundBufferRef.current) {
           const wb = worldBoundsRef.current;
-          const groundBrightness = Math.floor(lerp(140, 255, dn.day));
+          const groundBrightness = Math.floor(lerp(140, 255, dn.day) * cityBrightness);
           p.tint(groundBrightness, groundBrightness, groundBrightness + 5, 255);
           p.image(groundBufferRef.current, wb.minX, wb.minY);
           p.noTint();
@@ -2317,7 +2312,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // ── Layer 1: Building buffer (pre-rendered building sprites) ──
         if (buildingBufferRef.current) {
           const wb = worldBoundsRef.current;
-          const bldgBrightness = Math.floor(lerp(160, 255, dn.day));
+          const bldgBrightness = Math.floor(lerp(160, 255, dn.day) * cityBrightness);
           p.tint(bldgBrightness, bldgBrightness + 2, bldgBrightness + 6, 255);
           p.image(buildingBufferRef.current, wb.minX, wb.bMinY);
           p.noTint();
@@ -2514,6 +2509,21 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             }
 
+            // ── ETH crash red warning glow on DeFi/Lending/RWA district buildings ──
+            {
+              const ethChg = blockDataRef.current?.ethPriceChange || 0;
+              if (ethChg < -0.05 && building.sector) {
+                const sector = building.sector.toLowerCase();
+                if (sector === 'defi' || sector === 'lending' || sector === 'rwa') {
+                  const crashPulse = 0.5 + 0.5 * Math.sin(fc * 0.15 + building.gridX * 3);
+                  const crashAlpha = Math.abs(ethChg) * 2 * crashPulse;
+                  p.fill(220, 30, 30, Math.min(crashAlpha, 0.3) * 255);
+                  p.noStroke();
+                  p.ellipse(pos.x, pos.y - bh * 0.3 * tierScale, scaledTileW * 2, scaledTileH * 3);
+                }
+              }
+            }
+
             // ── Sponsor-specific effects ──
             if (building.isSponsor) {
               drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale);
@@ -2554,53 +2564,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           currentParticles.drawAmbient(p, vpLeft, vpRight, vpTop, vpBottom);
         }
 
-        // ── Block Pulse Ripple — THE HEARTBEAT ──
-        const bp = blockPulseRef.current;
-        if (bp.active) {
-          const elapsed = Date.now() - bp.startTime;
-          const duration = 1500; // 1.5s ripple
-          if (elapsed < duration) {
-            const progress = elapsed / duration;
-            const maxRadius = 800;
-            const radius = progress * maxRadius;
-            const alpha = (1 - progress) * 0.6; // 60% → 0% opacity
-
-            // Color mapped from gasPrice (Arbitrum scale)
-            const gas = bp.gasPrice;
-            let pulseR, pulseG, pulseB;
-            if (gas < 0.03) {
-              // Low gas: Arbitrum Blue
-              pulseR = 74; pulseG = 144; pulseB = 217;
-            } else if (gas < 0.1) {
-              // Normal: Gold
-              pulseR = 201; pulseG = 168; pulseB = 76;
-            } else {
-              // High: Amber/Orange
-              pulseR = 232; pulseG = 135; pulseB = 26;
-            }
-
-            // Draw expanding ring from city center
-            p.noFill();
-            p.strokeWeight(3);
-            // Outer ring
-            p.stroke(pulseR, pulseG, pulseB, alpha * 255);
-            p.ellipse(gridCenter.x, gridCenter.y, radius * 2, radius);
-            // Inner glow ring
-            p.strokeWeight(6);
-            p.stroke(pulseR, pulseG, pulseB, alpha * 0.4 * 255);
-            p.ellipse(gridCenter.x, gridCenter.y, radius * 1.8, radius * 0.9);
-            p.noStroke();
-
-            // Center flash
-            if (progress < 0.2) {
-              const flashAlpha = (1 - progress / 0.2) * 0.3;
-              p.fill(pulseR, pulseG, pulseB, flashAlpha * 255);
-              p.ellipse(gridCenter.x, gridCenter.y, 120, 60);
-            }
-          } else {
-            bp.active = false;
-          }
-        }
+        // Block pulse moved to screen-space (drawn after weather for visibility)
 
         // ── City Lights Overlay (gas-driven glow color temperature) ──
         const gasPrice = blockDataRef.current?.gasPrice || 0;
@@ -2609,12 +2573,13 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const glowColor = gasToGlowColor(gasPrice);
           const glowR2 = glowColor.r, glowG2 = glowColor.g, glowB2 = glowColor.b;
 
-          // Intensity scales with gas price
+          // Intensity scales with gas price, modulated by txCount-driven cityBrightness
           let glowAlpha;
           if (gasPrice < 0.02) glowAlpha = 0.08;
           else if (gasPrice < 0.05) glowAlpha = 0.10;
           else if (gasPrice < 0.1) glowAlpha = 0.14;
           else glowAlpha = 0.20;
+          glowAlpha *= cityBrightness;
 
           // Apply gas-driven glow to visible buildings
           const sortedBldgs = lastBuildingsRef.current;
@@ -2695,6 +2660,122 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (currentWeather) {
           currentWeather.update(p.width, p.height);
           currentWeather.render(p, cam.x, cam.y, p.width, p.height);
+        }
+
+        // ── Block Pulse Ripple — THE HEARTBEAT (screen-space, above weather) ──
+        const bp = blockPulseRef.current;
+        if (bp.active) {
+          const elapsed = Date.now() - bp.startTime;
+          const duration = 1500; // 1.5s ripple
+          if (elapsed < duration) {
+            const progress = elapsed / duration;
+            const maxRadius = Math.max(p.width, p.height) * 0.6;
+            const radius = progress * maxRadius;
+            const pulseAlpha = (1 - progress) * 0.7 * 255; // 70% → 0% opacity — never subtle
+
+            // Gas-colored pulse using gasToGlowColor
+            const glowColor = gasToGlowColor(bp.gasPrice);
+
+            // Line thickness from txCount: 1px at 0, 2px at 100, 3px at 200, 4px at 300+
+            const bpTxCount = bp.transactionCount || 0;
+            const thickness = 1 + Math.min(3, Math.floor(bpTxCount / 100));
+
+            // Draw expanding ring from screen center
+            const cx = p.width / 2;
+            const cy = p.height / 2;
+            p.noFill();
+            // Outer ring
+            p.strokeWeight(thickness);
+            p.stroke(glowColor.r, glowColor.g, glowColor.b, pulseAlpha);
+            p.ellipse(cx, cy, radius * 2, radius);
+            // Inner glow ring
+            p.strokeWeight(thickness + 3);
+            p.stroke(glowColor.r, glowColor.g, glowColor.b, pulseAlpha * 0.4);
+            p.ellipse(cx, cy, radius * 1.8, radius * 0.9);
+            p.noStroke();
+
+            // Center flash — scales with txCount
+            if (progress < 0.2) {
+              const flashAlpha = (1 - progress / 0.2) * 0.4;
+              const flashSize = 80 + Math.min(120, bpTxCount * 0.4); // 80px at 0 tx, up to 200px at 300+
+              p.fill(glowColor.r, glowColor.g, glowColor.b, flashAlpha * 255);
+              p.ellipse(cx, cy, flashSize, flashSize * 0.5);
+            }
+          } else {
+            bp.active = false;
+          }
+        }
+
+        // ── txCount bloom (screen-space, 500+ txs = subtle white glow) ──
+        if (txCount > 500) {
+          p.fill(255, 255, 255, 10);
+          p.noStroke();
+          p.rect(0, 0, p.width, p.height);
+        }
+
+        // ── ETH price global hue overlay (screen-space) ──
+        const ethChange = blockDataRef.current?.ethPriceChange || 0;
+        if (Math.abs(ethChange) > 0.01) {
+          const isUp = ethChange > 0;
+          const intensity = Math.min(Math.abs(ethChange) * 3, 0.08);
+          p.noStroke();
+          if (isUp) {
+            p.fill(80, 200, 80, intensity * 255);
+          } else {
+            p.fill(220, 50, 50, intensity * 255);
+          }
+          p.rect(0, 0, p.width, p.height);
+        }
+
+        // ── ETH celebration confetti (>5% up) ──
+        if (ethChange > 0.05 && confettiRef.current.length === 0) {
+          // Spawn 100 gold confetti particles from top of screen
+          for (let i = 0; i < 100; i++) {
+            confettiRef.current.push({
+              x: Math.random() * p.width,
+              y: -Math.random() * p.height * 0.3,
+              vx: (Math.random() - 0.5) * 2,
+              vy: 1 + Math.random() * 3,
+              size: 2 + Math.random() * 4,
+              color: Math.random() < 0.5
+                ? [255, 215, 0]   // gold
+                : [80, 200, 80],  // green
+              rotation: Math.random() * Math.PI * 2,
+              rotSpeed: (Math.random() - 0.5) * 0.2,
+              life: 180 + Math.random() * 120, // frames
+            });
+          }
+        }
+        // Update and draw confetti
+        if (confettiRef.current.length > 0) {
+          p.noStroke();
+          for (let i = confettiRef.current.length - 1; i >= 0; i--) {
+            const c = confettiRef.current[i];
+            c.x += c.vx;
+            c.y += c.vy;
+            c.vy += 0.02; // gravity
+            c.rotation += c.rotSpeed;
+            c.life--;
+            if (c.life <= 0 || c.y > p.height + 20) {
+              confettiRef.current.splice(i, 1);
+              continue;
+            }
+            const fadeAlpha = c.life < 30 ? (c.life / 30) * 200 : 200;
+            p.push();
+            p.translate(c.x, c.y);
+            p.rotate(c.rotation);
+            p.fill(c.color[0], c.color[1], c.color[2], fadeAlpha);
+            p.rect(-c.size / 2, -c.size / 4, c.size, c.size / 2);
+            p.pop();
+          }
+        }
+
+        // ── ETH crash effect (<-5% down) — red warning glow on DeFi/Lending/RWA buildings ──
+        if (ethChange < -0.05) {
+          // Red warning glow overlay (subtle)
+          p.fill(220, 30, 30, 8);
+          p.noStroke();
+          p.rect(0, 0, p.width, p.height);
         }
 
         // ── Buffer rebuild check (async sprite loading) ──

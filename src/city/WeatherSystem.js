@@ -1,11 +1,20 @@
-// WeatherSystem.js — Gas-driven weather for Arbitrum City
-// Low gas = clear skies, high gas = storms
+// WeatherSystem.js — ETH-price-driven weather for Arbitrum City
+// ETH price movement is the PRIMARY weather driver (mood of the city)
+// Gas price is SECONDARY — can worsen weather but never improve it
 
 const WEATHER_STATES = {
   CLEAR: 'clear',
   CLOUDS: 'clouds',
   RAIN: 'rain',
   STORM: 'storm',
+};
+
+// State severity ranking (higher = worse weather)
+const STATE_SEVERITY = {
+  [WEATHER_STATES.CLEAR]: 0,
+  [WEATHER_STATES.CLOUDS]: 1,
+  [WEATHER_STATES.RAIN]: 2,
+  [WEATHER_STATES.STORM]: 3,
 };
 
 // Gas thresholds (gwei) for weather transitions
@@ -26,6 +35,13 @@ class WeatherSystem {
     this.windSpeed = 0;
     this.targetWindSpeed = 0;
 
+    // ETH-price-driven base state (primary driver)
+    this._ethBaseState = WEATHER_STATES.CLEAR;
+    this._ethBaseIntensity = 0;
+    this._ethBaseWindSpeed = 0;
+    // Track whether ETH crash is forcing storm
+    this._ethCrashStorm = false;
+
     // Initialize cloud layer
     for (let i = 0; i < 12; i++) {
       this.clouds.push({
@@ -39,32 +55,108 @@ class WeatherSystem {
     }
   }
 
-  // Update weather based on current gas price
-  updateGas(gasPrice) {
-    if (!gasPrice || gasPrice <= 0) {
-      this.state = WEATHER_STATES.CLEAR;
-      this.targetIntensity = 0;
-      this.targetWindSpeed = 0;
-      return;
+  // PRIMARY weather driver — ETH price movement
+  // priceChange is fractional: 0.03 = up 3%, -0.05 = down 5%
+  updateEthPrice(priceChange) {
+    if (priceChange > 0.05) {
+      // Strong bull — clear skies, sunshine
+      this._ethBaseState = WEATHER_STATES.CLEAR;
+      this._ethBaseIntensity = 0;
+      this._ethBaseWindSpeed = 0.1;
+      this._ethCrashStorm = false;
+    } else if (priceChange > 0.01) {
+      // Mild bull — clear
+      this._ethBaseState = WEATHER_STATES.CLEAR;
+      this._ethBaseIntensity = 0;
+      this._ethBaseWindSpeed = 0.1;
+      this._ethCrashStorm = false;
+    } else if (priceChange > -0.01) {
+      // Neutral — keep current state, don't override
+      this._ethCrashStorm = false;
+    } else if (priceChange > -0.05) {
+      // Mild bear — cloudy
+      this._ethBaseState = WEATHER_STATES.CLOUDS;
+      this._ethBaseIntensity = 0.4;
+      this._ethBaseWindSpeed = 0.5;
+      this._ethCrashStorm = false;
+    } else {
+      // Crash — storm forced
+      this._ethBaseState = WEATHER_STATES.STORM;
+      this._ethBaseIntensity = 0.8;
+      this._ethBaseWindSpeed = 3;
+      this._ethCrashStorm = true;
     }
 
+    // Apply ETH base state
+    this.state = this._ethBaseState;
+    this.targetIntensity = this._ethBaseIntensity;
+    this.targetWindSpeed = this._ethBaseWindSpeed;
+  }
+
+  // SECONDARY weather modifier — gas price can worsen weather but not improve it
+  updateGas(gasPrice) {
+    if (!gasPrice || gasPrice <= 0) return;
+
+    // Determine what gas alone would set
+    let gasState, gasIntensity, gasWindSpeed;
     if (gasPrice >= GAS_THRESHOLDS.STORM) {
-      this.state = WEATHER_STATES.STORM;
-      this.targetIntensity = Math.min(1, gasPrice / 1.0);
-      this.targetWindSpeed = 3 + Math.random() * 2;
+      gasState = WEATHER_STATES.STORM;
+      gasIntensity = Math.min(1, gasPrice / 1.0);
+      gasWindSpeed = 3 + Math.random() * 2;
     } else if (gasPrice >= GAS_THRESHOLDS.RAIN) {
-      this.state = WEATHER_STATES.RAIN;
-      this.targetIntensity = 0.4 + (gasPrice - GAS_THRESHOLDS.RAIN) / (GAS_THRESHOLDS.STORM - GAS_THRESHOLDS.RAIN) * 0.4;
-      this.targetWindSpeed = 1 + Math.random();
+      gasState = WEATHER_STATES.RAIN;
+      gasIntensity = 0.4 + (gasPrice - GAS_THRESHOLDS.RAIN) / (GAS_THRESHOLDS.STORM - GAS_THRESHOLDS.RAIN) * 0.4;
+      gasWindSpeed = 1 + Math.random();
     } else if (gasPrice >= GAS_THRESHOLDS.CLOUDS) {
-      this.state = WEATHER_STATES.CLOUDS;
-      this.targetIntensity = 0.15 + (gasPrice - GAS_THRESHOLDS.CLOUDS) / (GAS_THRESHOLDS.RAIN - GAS_THRESHOLDS.CLOUDS) * 0.25;
-      this.targetWindSpeed = 0.3;
+      gasState = WEATHER_STATES.CLOUDS;
+      gasIntensity = 0.15 + (gasPrice - GAS_THRESHOLDS.CLOUDS) / (GAS_THRESHOLDS.RAIN - GAS_THRESHOLDS.CLOUDS) * 0.25;
+      gasWindSpeed = 0.3;
     } else {
-      this.state = WEATHER_STATES.CLEAR;
-      this.targetIntensity = 0;
-      this.targetWindSpeed = 0.1;
+      gasState = WEATHER_STATES.CLEAR;
+      gasIntensity = 0;
+      gasWindSpeed = 0.1;
     }
+
+    // Gas can only WORSEN weather (push severity up), never improve it
+    const ethSeverity = STATE_SEVERITY[this._ethBaseState] || 0;
+    const gasSeverity = STATE_SEVERITY[gasState] || 0;
+
+    if (gasSeverity > ethSeverity) {
+      // Gas is worse than ETH — use gas state
+      this.state = gasState;
+      this.targetIntensity = gasIntensity;
+      this.targetWindSpeed = gasWindSpeed;
+    } else if (gasSeverity === ethSeverity) {
+      // Same severity — use the higher intensity
+      this.targetIntensity = Math.max(this._ethBaseIntensity, gasIntensity);
+      this.targetWindSpeed = Math.max(this._ethBaseWindSpeed, gasWindSpeed);
+    }
+    // else: gas is milder — keep ETH base state (already set by updateEthPrice)
+  }
+
+  // TERTIARY weather modifier — block timing deviation
+  // deviation: (actual - expected) / expected
+  // negative = fast blocks, positive = slow blocks
+  updateBlockTiming(deviation) {
+    if (deviation < -0.1) {
+      // Blocks coming faster than expected: improve weather slightly
+      this.targetIntensity = Math.max(0, this.targetIntensity - 0.1);
+    } else if (deviation > 0.1 && deviation <= 0.3) {
+      // Slightly slow: add haze
+      this.targetIntensity = Math.min(1, this.targetIntensity + 0.1);
+    } else if (deviation > 0.3) {
+      // Very slow or large gap: add lightning to whatever weather exists
+      this.targetIntensity = Math.min(1, this.targetIntensity + 0.2);
+      if (this.state === WEATHER_STATES.CLEAR) this.state = WEATHER_STATES.CLOUDS;
+    }
+  }
+
+  // Force storm state (called externally for crash effects)
+  forceStorm() {
+    this.state = WEATHER_STATES.STORM;
+    this.targetIntensity = 0.8;
+    this.targetWindSpeed = 3;
+    this._ethCrashStorm = true;
   }
 
   // Tick — call every frame
@@ -220,6 +312,10 @@ class WeatherSystem {
 
   getState() {
     return this.state;
+  }
+
+  isEthCrash() {
+    return this._ethCrashStorm;
   }
 
   getLabel() {

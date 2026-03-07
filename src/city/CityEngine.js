@@ -348,6 +348,19 @@ function getDynamicPedMax() {
   return Math.min(200, 15 + _lastTxCount * 0.4);
 }
 
+// TVL → district density tracking
+let _tvlRolling = [];
+let _tvlHigh = false;
+
+export function updateTVL(tvlEstimate) {
+  _tvlRolling.push(tvlEstimate);
+  if (_tvlRolling.length > 20) _tvlRolling.shift();
+  const avg = _tvlRolling.reduce((a, b) => a + b, 0) / _tvlRolling.length;
+  _tvlHigh = tvlEstimate > avg;
+}
+
+export function isTVLHigh() { return _tvlHigh; }
+
 // Vehicle system — cars moving on roads
 let vehicles = [];
 const MAX_VEHICLES = 80;
@@ -662,8 +675,14 @@ function updatePedestrians(txCount) {
     const personality = destNeighborhood ? getPersonality(destNeighborhood.id) : getPersonality('defi');
 
     // Apply crowdMul — skip this spawn if crowd multiplier culls it
-    if (personality.crowdMul < 1 && Math.random() > personality.crowdMul) continue;
-    // If crowdMul > 1, we may get extra spawns (handled by not skipping)
+    // TVL density modifier for DeFi, Lending, and RWA districts
+    let effectiveCrowdMul = personality.crowdMul;
+    const neighborhoodId = destNeighborhood ? destNeighborhood.id : '';
+    if (['defi', 'lending', 'rwa'].includes(neighborhoodId)) {
+      effectiveCrowdMul *= _tvlHigh ? 1.5 : 0.7;
+    }
+    if (effectiveCrowdMul < 1 && Math.random() > effectiveCrowdMul) continue;
+    // If effectiveCrowdMul > 1, we may get extra spawns (handled by not skipping)
 
     // Build waypoint path along roads
     const waypoints = buildRoadPath(from.gridX, from.gridY, to.gridX, to.gridY);
@@ -726,8 +745,8 @@ function updatePedestrians(txCount) {
       deliberateStopFrames: 0,
     });
 
-    // If crowdMul > 1, spawn extra pedestrians probabilistically
-    if (personality.crowdMul > 1 && Math.random() < (personality.crowdMul - 1) && pedestrians.length < dynamicMax) {
+    // If effectiveCrowdMul > 1, spawn extra pedestrians probabilistically
+    if (effectiveCrowdMul > 1 && Math.random() < (effectiveCrowdMul - 1) && pedestrians.length < dynamicMax) {
       // Re-run for one extra spawn in this district (handled by the outer loop continuing)
     }
   }
