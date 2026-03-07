@@ -1499,6 +1499,22 @@ function initCity() {
     }
     if (tooClose) continue;
 
+    // Protocol prominence: maintain 2-cell clear zone around protocol buildings
+    // This gives named protocols visual breathing room and importance
+    let nearProtocol = false;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+          const neighbor = grid[ny * GRID_COLS + nx];
+          if (neighbor && neighbor.protocol) { nearProtocol = true; break; }
+        }
+      }
+      if (nearProtocol) break;
+    }
+    if (nearProtocol) continue;
+
     const neighborhood = getNeighborhoodForCell(gx, gy);
     if (!neighborhood) continue;
 
@@ -1664,6 +1680,22 @@ function initCity() {
 
       const neighborhood = getNeighborhoodForCell(gx, gy);
       if (!neighborhood) continue;
+
+      // Don't infill near protocol buildings — preserve their prominence
+      let nearProto = false;
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -2; dy <= 2; dy++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = gx + dx, ny = gy + dy;
+          if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
+            const nb = grid[ny * GRID_COLS + nx];
+            if (nb && nb.protocol) { nearProto = true; break; }
+          }
+          if (nearProto) break;
+        }
+        if (nearProto) break;
+      }
+      if (nearProto) continue;
 
       const zoning = DISTRICT_ZONING[neighborhood.id];
       if (!zoning) continue;
