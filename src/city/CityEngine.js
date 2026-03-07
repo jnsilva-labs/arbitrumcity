@@ -13,9 +13,9 @@ export const TILE_H = 32;
 export const BUILDING_HEIGHTS = {
   residential: 48,
   commercial: 72,
-  office: 100,
-  skyscraper: 140,
-  landmark: 180,
+  office: 110,
+  skyscraper: 160,
+  landmark: 200,
 };
 
 const BUILDING_TIERS = {
@@ -27,28 +27,37 @@ const BUILDING_TIERS = {
 };
 
 // ── Metropolis Size Tiers ──
+// Scale factors are dramatic — skyscrapers should TOWER over the city
 export const SIZE_TIERS = {
-  tiny:       { spriteScale: 0.5, gridFootprint: [1, 1], minScore: 0 },
-  medium:     { spriteScale: 1.0, gridFootprint: [1, 1], minScore: 0.15 },
-  large:      { spriteScale: 1.25, gridFootprint: [1, 1], minScore: 0.45 },
-  skyscraper: { spriteScale: 1.8, gridFootprint: [2, 2], minScore: 0.70 },
+  tiny:       { spriteScale: 0.5,  gridFootprint: [1, 1], minScore: 0 },
+  medium:     { spriteScale: 1.0,  gridFootprint: [1, 1], minScore: 0.10 },
+  large:      { spriteScale: 1.8,  gridFootprint: [1, 1], minScore: 0.30 },
+  skyscraper: { spriteScale: 2.8,  gridFootprint: [2, 2], minScore: 0.50 },
+  mega:       { spriteScale: 4.0,  gridFootprint: [2, 2], minScore: 0.85 },
 };
 
 // Sponsor protocols — guaranteed prominence
 const SPONSORS = ['Alchemy', 'Dune', 'LayerZero', 'GMX', 'Robinhood Chain', 'Fhenix'];
 
 // Default TVL estimates (millions USD) until live Dune data arrives
+// TVL in $M — drives building size. Higher = more massive skyscraper
 const DEFAULT_TVL = {
-  'GMX': 600, 'Uniswap': 500, 'Aave': 900, 'Camelot': 120,
-  'Pendle': 400, 'Radiant': 80, 'SushiSwap': 60, 'Curve': 150,
-  'Balancer': 70, 'Stargate': 100, 'LayerZero': 200, 'Lido': 800,
-  'EigenLayer': 500, 'Compound': 200, 'Gains': 50, 'Vertex': 40,
-  '1inch': 30, 'Jones DAO': 25, 'Stryke': 20, 'Premia': 15,
-  'Treasure': 30, 'Xai': 35, 'Chainlink': 300, 'The Graph': 100,
-  'Ondo': 150, 'Arbitrum DAO': 1000, 'Robinhood Chain': 200,
-  'Fhenix': 100, 'Alchemy': 500, 'Dune': 100,
-  'Rocket Pool': 200, 'Beefy': 60, 'Yearn': 80, 'Hop': 30,
-  'Synapse': 25, 'Wormhole': 80, 'Trader Joe': 40, 'Snapshot': 10,
+  // ── Titans (mega-skyscrapers) ──
+  'Aave': 1800, 'Uniswap': 1500, 'Lido': 1600, 'GMX': 1400,
+  'Arbitrum DAO': 2000, 'EigenLayer': 1400, 'Pendle': 1200,
+  // ── Major Skyscrapers ──
+  'Compound': 800, 'Chainlink': 900, 'LayerZero': 700, 'Camelot': 600,
+  'Curve': 650, 'Rocket Pool': 700, 'Ondo': 600, 'Stargate': 550,
+  // ── Sponsors (always prominent) ──
+  'Alchemy': 900, 'Dune': 500, 'Robinhood Chain': 700, 'Fhenix': 400,
+  // ── Large buildings ──
+  'Radiant': 300, 'Trader Joe': 250, 'Gains': 250, 'Vertex': 200,
+  'Balancer': 280, 'SushiSwap': 220, 'Beefy': 200, 'Yearn': 250,
+  'Wormhole': 300, '1inch': 200, 'The Graph': 350,
+  // ── Medium ──
+  'Stryke': 100, 'Premia': 80, 'Jones DAO': 120, 'Treasure': 150,
+  'Xai': 120, 'Hop': 100, 'Synapse': 90, 'Snapshot': 60,
+  'Livepeer': 80, 'Safe': 150, 'Frax': 200, 'Synthetix': 180,
 };
 
 let liveTvlData = {};
@@ -586,20 +595,23 @@ function updateVehicles(tps) {
 
 function calculateImportanceScore(protocolName, isSponsor) {
   const tvl = liveTvlData[protocolName] || DEFAULT_TVL[protocolName] || 10;
-  const maxTvl = 1000;
+  const maxTvl = 2000;  // Scale for the biggest protocols
   const normalizedTvl = Math.min(tvl / maxTvl, 1);
 
   const txVol = liveTxVolume[protocolName] || 0;
   const maxTx = 500;
   const normalizedTx = Math.min(txVol / maxTx, 1);
 
-  let score = (normalizedTvl * 0.6) + (normalizedTx * 0.4);
+  // TVL is the primary driver of building scale
+  let score = (normalizedTvl * 0.90) + (normalizedTx * 0.10);
 
-  if (isSponsor) score = Math.max(score * 2, 0.75);
+  // Sponsors are ALWAYS mega — they're the hackathon judges
+  if (isSponsor) score = Math.max(score, 0.92);
   return Math.min(score, 1);
 }
 
 function assignTier(score) {
+  if (score >= SIZE_TIERS.mega.minScore) return 'mega';
   if (score >= SIZE_TIERS.skyscraper.minScore) return 'skyscraper';
   if (score >= SIZE_TIERS.large.minScore) return 'large';
   if (score >= SIZE_TIERS.medium.minScore) return 'medium';
@@ -658,11 +670,36 @@ function initCity() {
     buildings.push(building);
   }
 
+  // Buffer zone: reserve 8-neighbor cells around sponsor & skyscraper/mega buildings
+  // so filler buildings never crowd or visually block important protocol buildings.
+  const reservedCells = new Set();
+  const bufferDirs = [
+    [-1, -1], [0, -1], [1, -1],
+    [-1,  0],          [1,  0],
+    [-1,  1], [0,  1], [1,  1],
+  ];
+  for (const b of buildings) {
+    if (b.isSponsor || b.sizeTier === 'skyscraper' || b.sizeTier === 'mega') {
+      for (const [dx, dy] of bufferDirs) {
+        const rx = b.gridX + dx;
+        const ry = b.gridY + dy;
+        if (rx >= 0 && rx < GRID_COLS && ry >= 0 && ry < GRID_ROWS) {
+          const idx = ry * GRID_COLS + rx;
+          if (!grid[idx]) {
+            reservedCells.add(idx);
+          }
+        }
+      }
+    }
+  }
+
   // Phase 2: Fill ALL remaining empty cells with generic filler buildings
-  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 3 };
+  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4 };
   for (let gy = 0; gy < GRID_ROWS; gy++) {
     for (let gx = 0; gx < GRID_COLS; gx++) {
-      if (grid[gy * GRID_COLS + gx]) continue; // Already occupied
+      const cellIdx = gy * GRID_COLS + gx;
+      if (grid[cellIdx]) continue; // Already occupied
+      if (reservedCells.has(cellIdx)) continue; // Buffer zone — keep clear
 
       const neighborhood = getNeighborhoodForCell(gx, gy);
       const nColor = neighborhood ? neighborhood.color : '#888888';
@@ -679,9 +716,18 @@ function initCity() {
       // Vary the tint slightly for visual variety
       const tint = baseTint.map(c => Math.max(0, Math.min(255, c + Math.floor(Math.random() * 40 - 20))));
 
-      // Occasional medium buildings for variety (20% chance), rest tiny
-      const sizeTier = Math.random() < 0.2 ? 'medium' : 'tiny';
-      const type = sizeTier === 'medium' ? 'commercial' : 'residential';
+      // Mixed skyline for depth — some taller filler buildings create realistic city feel
+      const roll = Math.random();
+      let sizeTier, type;
+      if (roll < 0.02) {
+        sizeTier = 'skyscraper'; type = 'office';        // 2% — rare tall towers
+      } else if (roll < 0.08) {
+        sizeTier = 'large'; type = 'office';              // 6% — office towers
+      } else if (roll < 0.30) {
+        sizeTier = 'medium'; type = 'commercial';         // 22% — mid-rise
+      } else {
+        sizeTier = 'tiny'; type = 'residential';          // 70% — low-rise base
+      }
 
       // Assign neighborhood sprite based on tier and random variant
       const variantCount = tierVariantCounts[sizeTier] || 8;
