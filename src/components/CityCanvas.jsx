@@ -63,6 +63,11 @@ function buildSpriteMap() {
     'rwa_generic', 'aggregator_generic',
     // Generic fallbacks
     'residential_a', 'commercial_a', 'office_a', 'skyscraper_a', 'damaged',
+    // Themed neighborhood landmarks (PixelLab generated)
+    'gaming_themed_arcade', 'defi_themed_skyscraper', 'infra_themed_datacenter',
+    'governance_themed_capitol', 'staking_themed_vault',
+    'yield_themed_garden', 'bridge_themed_harbor', 'derivatives_themed_exchange',
+    'lending_themed_bank', 'rwa_themed_treasury',
   ];
   const map = {};
   for (const key of knownSprites) {

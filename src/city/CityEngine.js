@@ -443,6 +443,18 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'OpenOcean',   type: 'commercial', gridX: 67, gridY: 49, tint: [0, 119, 255],    sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'WOOFi',       type: 'commercial', gridX: 43, gridY: 55, tint: [0, 105, 80],     sector: 'aggregator', sprite: 'aggregator_generic' },
   { protocol: 'Bebop',       type: 'commercial', gridX: 69, gridY: 51, tint: [255, 100, 150],  sector: 'aggregator', sprite: 'aggregator_generic' },
+
+  // === Themed Neighborhood Landmarks (PixelLab custom sprites) ===
+  { protocol: 'DeFi Tower',       type: 'skyscraper', gridX: 11, gridY: 5,  tint: [18, 170, 255],  sector: 'defi',       sprite: 'defi_themed_skyscraper' },
+  { protocol: 'Arcade Hall',      type: 'office',     gridX: 40, gridY: 20, tint: [255, 0, 122],   sector: 'gaming',     sprite: 'gaming_themed_arcade' },
+  { protocol: 'Node Center',      type: 'office',     gridX: 70, gridY: 20, tint: [157, 204, 237], sector: 'infra',      sprite: 'infra_themed_datacenter' },
+  { protocol: 'Capitol',          type: 'landmark',   gridX: 55, gridY: 35, tint: [33, 49, 71],    sector: 'governance', sprite: 'governance_themed_capitol' },
+  { protocol: 'Staking Vault',    type: 'office',     gridX: 15, gridY: 55, tint: [30, 144, 255],  sector: 'staking',    sprite: 'staking_themed_vault' },
+  { protocol: 'Yield Garden',     type: 'office',     gridX: 8,  gridY: 20, tint: [43, 198, 114],  sector: 'yield',      sprite: 'yield_themed_garden' },
+  { protocol: 'Bridge Terminal',  type: 'office',     gridX: 25, gridY: 20, tint: [0, 212, 255],   sector: 'bridge',     sprite: 'bridge_themed_harbor' },
+  { protocol: 'Trading Floor',    type: 'office',     gridX: 44, gridY: 5,  tint: [255, 207, 70],  sector: 'derivatives', sprite: 'derivatives_themed_exchange' },
+  { protocol: 'Lending Hall',     type: 'office',     gridX: 24, gridY: 5,  tint: [155, 89, 182],  sector: 'lending',    sprite: 'lending_themed_bank' },
+  { protocol: 'Treasury',         type: 'office',     gridX: 15, gridY: 35, tint: [218, 165, 32],  sector: 'rwa',        sprite: 'rwa_themed_treasury' },
   // Note: Remaining null sprites will use procedural fallback rendering
 ];
 
