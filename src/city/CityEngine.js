@@ -7,27 +7,42 @@ import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 export const GRID_COLS = 75;
 export const GRID_ROWS = 60;
 
-// Road corridors — SACRED, no buildings ever placed here
-// 1-tile-wide avenues every 6th cell
-export const ROAD_ROWS = new Set([5, 11, 17, 23, 29, 35, 41, 47, 53, 59]);
-export const ROAD_COLS = new Set([5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71]);
+// Road hierarchy — SACRED, no buildings ever placed here
+// Tier 1: Arterial avenues at district boundaries (major corridors)
+export const ARTERIAL_ROWS = new Set([15, 30, 45]);  // Between row 1/2, 2/3, 3/4 districts
+export const ARTERIAL_COLS = new Set([18, 36, 54]);   // Between vertical district boundaries
+
+// Tier 2: Collector streets within districts (subdivide into blocks)
+export const COLLECTOR_ROWS = new Set([7, 22, 37, 52]);   // ~midpoint of each district row
+export const COLLECTOR_COLS = new Set([9, 27, 45, 63]);    // ~midpoint of each district col pair
+
+// Combined road sets for collision/placement
+export const ROAD_ROWS = new Set([...ARTERIAL_ROWS, ...COLLECTOR_ROWS]);
+export const ROAD_COLS = new Set([...ARTERIAL_COLS, ...COLLECTOR_COLS]);
 
 export function isRoadCell(gx, gy) {
   return ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
 }
 
-// Sidewalk cells — 1-cell buffer on each side of every road
+export function isArterialCell(gx, gy) {
+  return ARTERIAL_ROWS.has(gy) || ARTERIAL_COLS.has(gx);
+}
+
+// Sidewalk cells — 1-cell buffer on each side of arterial roads only
+// Collector streets use building setbacks instead of dedicated sidewalks
 function computeSidewalks(roadSet, maxVal) {
   const sw = new Set();
   for (const r of roadSet) {
     if (r - 1 >= 0) sw.add(r - 1);
     if (r + 1 < maxVal) sw.add(r + 1);
   }
-  for (const r of roadSet) sw.delete(r);
+  // Remove cells that are themselves roads
+  for (const r of ROAD_ROWS) sw.delete(r);
+  for (const r of ROAD_COLS) sw.delete(r);
   return sw;
 }
-export const SIDEWALK_ROWS = computeSidewalks(ROAD_ROWS, GRID_ROWS);
-export const SIDEWALK_COLS = computeSidewalks(ROAD_COLS, GRID_COLS);
+export const SIDEWALK_ROWS = computeSidewalks(ARTERIAL_ROWS, GRID_ROWS);
+export const SIDEWALK_COLS = computeSidewalks(ARTERIAL_COLS, GRID_COLS);
 
 export function isSidewalkCell(gx, gy) {
   const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
@@ -840,8 +855,8 @@ function lerp(a, b, t) {
 // ---------------------------------------------------------------------------
 
 // Road arrays for indexed access (vehicles pick a specific road)
-const ROAD_ROW_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59];
-const ROAD_COL_ARR = [5, 11, 17, 23, 29, 35, 41, 47, 53, 59, 65, 71];
+const ROAD_ROW_ARR = [...ROAD_ROWS].sort((a, b) => a - b);
+const ROAD_COL_ARR = [...ROAD_COLS].sort((a, b) => a - b);
 
 // Map VEHICLE_TYPES by id for personality-based lookup
 const _vehTypeById = {};
