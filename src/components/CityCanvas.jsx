@@ -4,7 +4,7 @@ import {
   TILE_W, TILE_H, BUILDING_HEIGHTS, getGridSize,
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
-  NEIGHBORHOOD_STYLES,
+  NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
 } from '../city/CityEngine';
 
 // ── Character sprite types (Pixel Lab) ──
@@ -129,6 +129,33 @@ const NEIGHBORHOOD_TINT = {
   staking:     [40, 130, 255],
   aggregator:  [255, 120, 60],
 };
+
+// Road border rows/cols (neighborhood boundaries) — static, no need to recreate per frame
+const ROAD_ROWS = new Set([9, 10, 19, 20, 29, 30]);
+const ROAD_COLS = new Set([11, 12, 23, 24, 36, 37]);
+
+// Pre-parsed neighborhood colors (avoids hex parsing per frame)
+const NEIGHBORHOOD_RGB = {};
+for (const n of NEIGHBORHOODS) {
+  NEIGHBORHOOD_RGB[n.id] = [
+    parseInt(n.color.slice(1, 3), 16),
+    parseInt(n.color.slice(3, 5), 16),
+    parseInt(n.color.slice(5, 7), 16),
+  ];
+}
+
+// Hex color cache to avoid per-frame parseInt
+const _hexCache = {};
+function hexRgb(hex) {
+  if (_hexCache[hex]) return _hexCache[hex];
+  const rgb = [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+  _hexCache[hex] = rgb;
+  return rgb;
+}
 
 // ── Isometric Diamond ───────────────────────────────────────────────
 function drawIsoDiamond(p, cx, cy, w, h, fillColor, strokeColor) {
@@ -1178,14 +1205,30 @@ function drawStars(p, stars, fc) {
 }
 
 // ── React Component ─────────────────────────────────────────────────
-const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats }, ref) {
+const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats, onHoverBuilding }, ref) {
   const containerRef = useRef(null);
   const p5Ref = useRef(null);
+  const p5ReadyRef = useRef(false);
   const starsRef = useRef(null);
   const frameCountRef = useRef(0);
   const spritesRef = useRef({});
   const spriteLoadedRef = useRef(new Set());
   const spriteLoadedOkRef = useRef(new Set());
+  // Performance: cached sorted buildings + occupied cells (only recompute when buildings change)
+  const sortedBuildingsRef = useRef([]);
+  const occupiedCellsRef = useRef(new Set());
+  const lastBuildingsRef = useRef(null);
+
+  // Block pulse ripple — heartbeat effect on each new block
+  const blockPulseRef = useRef({ active: false, startTime: 0, gasPrice: 0, blockNumber: 0 });
+
+  // Pre-rendered buffers (Layer 0 ground + Layer 1 buildings)
+  const groundBufferRef = useRef(null);
+  const buildingBufferRef = useRef(null);
+  const worldBoundsRef = useRef({ minX: 0, minY: 0, w: 1, h: 1, bMinY: 0, bH: 1 });
+  const needsBufferRebuildRef = useRef(true);
+  const lastBufferRebuildRef = useRef(0);
+  const lastSpriteCountRef = useRef(0);
 
   // Camera state (start zoomed out so user can see the full city)
   const camRef = useRef({ x: 0, y: 0 });
@@ -1205,12 +1248,25 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const weatherRef = useRef(weather);
   const blockDataRef = useRef(blockData);
   const cityStatsRef = useRef(cityStats);
+  const onHoverBuildingRef = useRef(onHoverBuilding);
+  const hoveredGridRef = useRef({ gx: -1, gy: -1 });
   buildingsRef.current = buildings;
   particlesRef.current = particles;
   globalFlashRef.current = globalFlash;
   weatherRef.current = weather;
   blockDataRef.current = blockData;
   cityStatsRef.current = cityStats;
+  onHoverBuildingRef.current = onHoverBuilding;
+
+  // Trigger block pulse on new block
+  if (blockData?.blockNumber && blockData.blockNumber !== blockPulseRef.current.blockNumber) {
+    blockPulseRef.current = {
+      active: true,
+      startTime: Date.now(),
+      gasPrice: blockData.gasPrice || 0,
+      blockNumber: blockData.blockNumber,
+    };
+  }
 
   useImperativeHandle(ref, () => ({
     capture: (blockNumber) => {
@@ -1231,7 +1287,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
       };
     },
     getGridSize: () => ({ cols: getGridSize().cols, rows: getGridSize().rows }),
-    getCanvasSize: () => p5Ref.current ? { w: p5Ref.current.width, h: p5Ref.current.height } : { w: 0, h: 0 },
+    getCanvasSize: () => {
+      if (!p5ReadyRef.current) return { w: 0, h: 0 };
+      try { return { w: p5Ref.current.width, h: p5Ref.current.height }; }
+      catch { return { w: 0, h: 0 }; }
+    },
     startTour: () => { autoTourRef.current = { active: true, index: 0, lastSwitch: Date.now(), paused: false }; },
     stopTour: () => { autoTourRef.current.active = false; },
     isTourActive: () => autoTourRef.current.active,
@@ -1274,13 +1334,531 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         return null; // Not loaded yet — use procedural fallback this frame
       }
 
+      // ── Pre-render ground (Layer 0) to off-screen buffer ──
+      function renderGroundToBuffer() {
+        const wb = worldBoundsRef.current;
+        const pg = groundBufferRef.current;
+        if (!pg) return;
+
+        pg.clear();
+        pg.noSmooth();
+        pg.pixelDensity(1);
+
+        // Translate so world coords map to buffer coords
+        pg.push();
+        pg.translate(-wb.minX, -wb.minY);
+
+        const occupiedCells = occupiedCellsRef.current;
+        const roadRows = ROAD_ROWS;
+        const roadCols = ROAD_COLS;
+
+        // ── Outskirts (water, parks, shore) ──
+        const OUTSKIRT_MARGIN = 8;
+        for (let gy = -OUTSKIRT_MARGIN; gy < rows + OUTSKIRT_MARGIN; gy++) {
+          for (let gx = -OUTSKIRT_MARGIN; gx < cols + OUTSKIRT_MARGIN; gx++) {
+            if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) continue;
+
+            const pos = worldToScreen(gx, gy);
+            const dxEdge = gx < 0 ? -gx : gx >= cols ? gx - cols + 1 : 0;
+            const dyEdge = gy < 0 ? -gy : gy >= rows ? gy - rows + 1 : 0;
+            const edgeDist = Math.max(dxEdge, dyEdge);
+
+            if (edgeDist <= 2) {
+              const checker = (gx + gy) % 2 === 0;
+              const shoreLight = checker ? 15 : 8;
+              const parkChance = ((gx * 7 + gy * 13) % 11) / 11;
+              if (parkChance > 0.6) {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  [15, 35, 20, 160], [20, 55, 25, 50]);
+                // Procedural tree
+                if (parkChance > 0.8 && edgeDist === 1) {
+                  const treeY = pos.y - 4;
+                  pg.fill(20, 70, 30, 180); pg.noStroke();
+                  pg.ellipse(pos.x, treeY, 6, 5);
+                  pg.fill(40, 90, 40, 150);
+                  pg.ellipse(pos.x, treeY - 2, 4, 3);
+                }
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  [18 + shoreLight, 22 + shoreLight, 30 + shoreLight, 140],
+                  [25, 30, 40, 40]);
+                // Procedural lamp
+                if ((gx + gy) % 5 === 0 && edgeDist === 1) {
+                  pg.fill(255, 200, 100, 140); pg.noStroke();
+                  pg.ellipse(pos.x, pos.y - 8, 2, 2);
+                  pg.stroke(60, 60, 70, 120); pg.strokeWeight(0.5);
+                  pg.line(pos.x, pos.y, pos.x, pos.y - 8); pg.noStroke();
+                }
+              }
+            } else {
+              // Water tiles
+              const waterDepth = Math.min(1, (edgeDist - 2) / 5);
+              const checker = (gx + gy) % 2 === 0;
+              const wr = 8, wg = 18 + waterDepth * 5, wbb = 45 - waterDepth * 10;
+              const wa = 130 + waterDepth * 50 + (checker ? 15 : 0);
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                [wr, wg, wbb, wa], [wr + 5, wg + 5, wbb + 8, 25]);
+            }
+          }
+        }
+
+        // Build landmark cell lookup
+        const landmarkCells = new Map();
+        for (const lm of NEIGHBORHOOD_LANDMARKS) {
+          const half = Math.floor(lm.size / 2);
+          const n = NEIGHBORHOODS.find(nb => nb.id === lm.neighborhoodId);
+          const nrgb = n ? NEIGHBORHOOD_RGB[n.id] : [100, 100, 100];
+          for (let dy = -half; dy <= half; dy++) {
+            for (let dx = -half; dx <= half; dx++) {
+              const rx = lm.cx + dx;
+              const ry = lm.cy + dy;
+              if (rx >= 0 && rx < cols && ry >= 0 && ry < rows) {
+                landmarkCells.set(`${rx},${ry}`, { ...lm, nrgb });
+              }
+            }
+          }
+        }
+
+        // ── City ground tiles ──
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            const pos = worldToScreen(gx, gy);
+            const isOccupied = occupiedCells.has(`${gx},${gy}`);
+            const checker = (gx + gy) % 2 === 0;
+            const neighborhood = getNeighborhoodForCell(gx, gy);
+
+            const isRoadH = roadRows.has(gy);
+            const isRoadV = roadCols.has(gx);
+            const isRoad = isRoadH || isRoadV;
+            const isIntersection = isRoadH && isRoadV;
+
+            let baseR = 13, baseG = 20, baseB = 35;
+            if (neighborhood) {
+              const nt = NEIGHBORHOOD_TINT[neighborhood.id];
+              if (nt) {
+                const ntMul = 0.4;
+                baseR += nt[0] * ntMul;
+                baseG += nt[1] * ntMul;
+                baseB += nt[2] * ntMul;
+              }
+            }
+
+            const lmInfo = landmarkCells.get(`${gx},${gy}`);
+            if (lmInfo && !isRoad) {
+              // Landmark ground tiles
+              const [lr, lg, lb] = lmInfo.nrgb;
+              const lmChecker = checker ? 10 : 0;
+              const isGarden = lmInfo.type.includes('garden') || lmInfo.type.includes('botanical');
+              if (isGarden) {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  [12 + lmChecker, 40 + lmChecker, 18, 190],
+                  [20, 60, 25, 70]);
+                if ((gx * 31 + gy * 47) % 5 === 0) {
+                  pg.fill(lr, lg, lb, 150); pg.noStroke();
+                  pg.ellipse(pos.x + ((gx * 7) % 10 - 5), pos.y + ((gy * 3) % 6 - 3), 3, 2);
+                }
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  [lr * 0.15 + 20 + lmChecker, lg * 0.15 + 25 + lmChecker, lb * 0.15 + 35, 200],
+                  [lr * 0.3 + 15, lg * 0.3 + 20, lb * 0.3 + 30, 80]);
+                if (lmInfo.type.includes('trading') || lmInfo.type.includes('arcade') || lmInfo.type.includes('server')) {
+                  pg.stroke(lr, lg, lb, 60); pg.strokeWeight(1);
+                  const hw = TILE_W / 2, hh = TILE_H / 2;
+                  pg.line(pos.x, pos.y - hh, pos.x + hw, pos.y);
+                  pg.line(pos.x + hw, pos.y, pos.x, pos.y + hh);
+                  pg.noStroke();
+                }
+              }
+            } else if (isRoad) {
+              const hw = TILE_W / 2;
+              const hh = TILE_H / 2;
+              const roadChecker = checker ? 6 : 0;
+              const sx = pos.x, sy = pos.y;
+
+              const fillColor = isIntersection
+                ? [26 + roadChecker, 28 + roadChecker, 40 + roadChecker, 220]
+                : [20 + roadChecker, 24 + roadChecker, 36 + roadChecker, 210];
+              drawIsoDiamond(pg, sx, sy, TILE_W, TILE_H, fillColor, null);
+
+              // Sidewalk borders
+              const sidewalkAlpha = 70;
+              pg.noFill(); pg.strokeWeight(1.5);
+              if (!roadCols.has(gx - 1) && !roadRows.has(gy - 1)) {
+                pg.stroke(140, 145, 160, sidewalkAlpha);
+                pg.line(sx, sy - hh, sx - hw, sy);
+              }
+              if (!roadCols.has(gx + 1) && !roadRows.has(gy - 1)) {
+                pg.stroke(140, 145, 160, sidewalkAlpha);
+                pg.line(sx, sy - hh, sx + hw, sy);
+              }
+              if (!roadCols.has(gx - 1) && !roadRows.has(gy + 1)) {
+                pg.stroke(120, 125, 140, sidewalkAlpha);
+                pg.line(sx - hw, sy, sx, sy + hh);
+              }
+              if (!roadCols.has(gx + 1) && !roadRows.has(gy + 1)) {
+                pg.stroke(120, 125, 140, sidewalkAlpha);
+                pg.line(sx + hw, sy, sx, sy + hh);
+              }
+              pg.noStroke();
+
+              if (isIntersection) {
+                // Crosswalk markings
+                const cwAlpha = 110;
+                pg.fill(220, 220, 220, cwAlpha); pg.noStroke();
+                for (let s = -2; s <= 2; s++) {
+                  const offset = s * 5;
+                  pg.beginShape();
+                  pg.vertex(sx + offset - 2, sy - 1);
+                  pg.vertex(sx + offset + 2, sy - 1);
+                  pg.vertex(sx + offset + 2, sy + 1);
+                  pg.vertex(sx + offset - 2, sy + 1);
+                  pg.endShape(pg.CLOSE);
+                }
+                for (let s = -2; s <= 2; s++) {
+                  const offset = s * 3;
+                  pg.beginShape();
+                  pg.vertex(sx - 1, sy + offset - 1.5);
+                  pg.vertex(sx + 1, sy + offset - 1.5);
+                  pg.vertex(sx + 1, sy + offset + 1.5);
+                  pg.vertex(sx - 1, sy + offset + 1.5);
+                  pg.endShape(pg.CLOSE);
+                }
+              } else {
+                // Lane markings
+                const dashAlpha = 120;
+                if (isRoadH && !isRoadV) {
+                  // Center lane: first row of each pair (9, 19, 29)
+                  const isCenterLane = (gy === 9 || gy === 19 || gy === 29);
+                  if (isCenterLane && (gx + gy) % 3 !== 0) {
+                    pg.fill(220, 200, 50, dashAlpha); pg.noStroke();
+                    pg.beginShape();
+                    pg.vertex(sx - 8, sy); pg.vertex(sx - 4, sy - 1);
+                    pg.vertex(sx + 8, sy); pg.vertex(sx + 4, sy + 1);
+                    pg.endShape(pg.CLOSE);
+                  }
+                  if ((gy === 10 || gy === 20 || gy === 30) && (gx + gy) % 5 < 3) {
+                    pg.fill(180, 180, 190, dashAlpha * 0.5); pg.noStroke();
+                    pg.beginShape();
+                    pg.vertex(sx - 6, sy + 2); pg.vertex(sx - 3, sy + 1);
+                    pg.vertex(sx + 6, sy + 2); pg.vertex(sx + 3, sy + 3);
+                    pg.endShape(pg.CLOSE);
+                  }
+                }
+                if (isRoadV && !isRoadH) {
+                  // Fixed: center lane is first col of each 2-wide pair
+                  const isCenterLane = (gx === 11 || gx === 23 || gx === 36);
+                  if (isCenterLane && (gx + gy) % 3 !== 0) {
+                    pg.fill(220, 200, 50, dashAlpha); pg.noStroke();
+                    pg.beginShape();
+                    pg.vertex(sx, sy - 6); pg.vertex(sx + 1, sy - 3);
+                    pg.vertex(sx, sy + 6); pg.vertex(sx - 1, sy + 3);
+                    pg.endShape(pg.CLOSE);
+                  }
+                  // Edge line on second col of each pair
+                  if ((gx === 12 || gx === 24 || gx === 37) && (gx + gy) % 5 < 3) {
+                    pg.fill(180, 180, 190, dashAlpha * 0.5); pg.noStroke();
+                    pg.beginShape();
+                    pg.vertex(sx - 2, sy - 4); pg.vertex(sx - 3, sy - 2);
+                    pg.vertex(sx - 2, sy + 4); pg.vertex(sx - 1, sy + 2);
+                    pg.endShape(pg.CLOSE);
+                  }
+                }
+              }
+
+              // Neighborhood border glow on road tiles
+              if (neighborhood) {
+                const nb = neighborhood.bounds;
+                const nrgb = NEIGHBORHOOD_RGB[neighborhood.id];
+                const cr = nrgb[0], cg = nrgb[1], cb = nrgb[2];
+                const glowAlpha = 90;
+                pg.strokeWeight(2);
+                if (gx === nb.x1) {
+                  pg.stroke(cr, cg, cb, glowAlpha);
+                  pg.line(sx, sy - hh, sx - hw, sy); pg.line(sx - hw, sy, sx, sy + hh);
+                }
+                if (gx === nb.x2) {
+                  pg.stroke(cr, cg, cb, glowAlpha);
+                  pg.line(sx, sy - hh, sx + hw, sy); pg.line(sx + hw, sy, sx, sy + hh);
+                }
+                if (gy === nb.y1) {
+                  pg.stroke(cr, cg, cb, glowAlpha);
+                  pg.line(sx, sy - hh, sx - hw, sy); pg.line(sx, sy - hh, sx + hw, sy);
+                }
+                if (gy === nb.y2) {
+                  pg.stroke(cr, cg, cb, glowAlpha);
+                  pg.line(sx - hw, sy, sx, sy + hh); pg.line(sx + hw, sy, sx, sy + hh);
+                }
+                pg.noStroke();
+              }
+            } else if (isSidewalkCell(gx, gy)) {
+              // Sidewalk tiles — lighter than ground, darker than road
+              const sidewalkChecker = checker ? 8 : 0;
+              const swR = baseR + 12 + sidewalkChecker;
+              const swG = baseG + 15 + sidewalkChecker;
+              const swB = baseB + 20 + sidewalkChecker;
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                [swR, swG, swB, 180],
+                [swR + 8, swG + 10, swB + 12, 60]);
+            } else {
+              // Regular ground tiles
+              const alphaBase = checker ? 170 : 135;
+              const fillColor = isOccupied
+                ? [baseR + 8, baseG + 8, baseB + 14, alphaBase + 40]
+                : [baseR, baseG, baseB, alphaBase];
+              const strokeColor = neighborhood
+                ? [baseR + 10, baseG + 15, baseB + 25, 55]
+                : [20, 26, 44, 35];
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
+            }
+          }
+        }
+
+        // ── Street furniture: neighborhood-themed kits on sidewalk cells ──
+        const FURNITURE_KIT = {
+          defi: 'tech', lending: 'urban', derivatives: 'tech', options: 'nature',
+          yield: 'nature', bridge: 'urban', gaming: 'urban', infra: 'tech',
+          rwa: 'nature', governance: 'urban', staking: 'nature', aggregator: 'tech',
+        };
+
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            if (!isSidewalkCell(gx, gy)) continue;
+            if (occupiedCells.has(`${gx},${gy}`)) continue;
+            if (landmarkCells.has(`${gx},${gy}`)) continue;
+
+            const pos = worldToScreen(gx, gy);
+            const hash = (gx * 73 + gy * 137) % 100;
+            const neighborhood2 = getNeighborhoodForCell(gx, gy);
+            const nId = neighborhood2 ? neighborhood2.id : 'defi';
+            const kit = FURNITURE_KIT[nId] || 'urban';
+            const nrgb2 = NEIGHBORHOOD_RGB[nId] || [100, 100, 100];
+
+            if (kit === 'tech') {
+              // Tech kit: neon lamps, data terminals
+              if (hash < 25) {
+                // Neon lamp with neighborhood-colored glow
+                pg.stroke(60, 60, 80, 180); pg.strokeWeight(0.8);
+                pg.line(pos.x, pos.y, pos.x, pos.y - 14);
+                pg.noStroke();
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 160);
+                pg.ellipse(pos.x, pos.y - 14, 4, 3);
+                // Neon ground glow
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 25);
+                pg.ellipse(pos.x, pos.y, 18, 9);
+              } else if (hash < 40) {
+                // Data terminal — small blinking box
+                pg.noStroke();
+                pg.fill(30, 35, 50, 200);
+                pg.rect(pos.x - 2, pos.y - 5, 4, 5);
+                // Screen glow
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 120);
+                pg.rect(pos.x - 1.5, pos.y - 4.5, 3, 2);
+              } else if (hash < 48) {
+                // Tech bench — metal with LED strip
+                pg.noStroke();
+                pg.fill(60, 65, 80, 160);
+                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 80);
+                pg.rect(pos.x - 3, pos.y - 2, 6, 0.5);
+              }
+            } else if (kit === 'nature') {
+              // Nature kit: cherry/pine/oak trees, stone benches, flower beds
+              if (hash < 25) {
+                // Rotating tree types based on position
+                const treeType = (gx + gy) % 3;
+                pg.noStroke();
+                if (treeType === 0) {
+                  // Cherry tree — pink blossoms
+                  pg.fill(60, 40, 25, 150);
+                  pg.rect(pos.x - 0.5, pos.y - 4, 1, 4);
+                  pg.fill(220, 140, 160, 150);
+                  pg.ellipse(pos.x, pos.y - 7, 8, 6);
+                  pg.fill(240, 170, 190, 120);
+                  pg.ellipse(pos.x, pos.y - 10, 6, 4);
+                } else if (treeType === 1) {
+                  // Pine tree — triangular
+                  pg.fill(50, 35, 20, 150);
+                  pg.rect(pos.x - 0.5, pos.y - 3, 1, 3);
+                  pg.fill(15, 55, 25, 180);
+                  pg.triangle(pos.x, pos.y - 14, pos.x - 4, pos.y - 4, pos.x + 4, pos.y - 4);
+                  pg.fill(20, 70, 30, 150);
+                  pg.triangle(pos.x, pos.y - 12, pos.x - 3, pos.y - 6, pos.x + 3, pos.y - 6);
+                } else {
+                  // Oak tree — round layered
+                  pg.fill(60, 40, 25, 150);
+                  pg.rect(pos.x - 0.5, pos.y - 4, 1, 4);
+                  pg.fill(20, 60, 30, 160);
+                  pg.ellipse(pos.x, pos.y - 6, 8, 6);
+                  pg.fill(30, 80, 35, 140);
+                  pg.ellipse(pos.x, pos.y - 9, 6, 4);
+                  pg.fill(40, 100, 40, 120);
+                  pg.ellipse(pos.x, pos.y - 11, 4, 3);
+                }
+              } else if (hash < 38) {
+                // Stone bench
+                pg.noStroke();
+                pg.fill(90, 85, 80, 160);
+                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
+                pg.fill(110, 105, 100, 130);
+                pg.rect(pos.x - 3, pos.y - 2, 6, 1);
+              } else if (hash < 48) {
+                // Flower bed
+                pg.noStroke();
+                pg.fill(15, 45, 20, 170);
+                pg.ellipse(pos.x, pos.y - 1, 7, 4);
+                // Flowers in neighborhood color
+                const fx = [(gx * 3) % 5 - 2, (gx * 7) % 5 - 2, (gx * 11) % 5 - 2];
+                const fy = [(gy * 3) % 3 - 1, (gy * 5) % 3 - 1, (gy * 7) % 3 - 1];
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 160);
+                for (let fi = 0; fi < 3; fi++) {
+                  pg.ellipse(pos.x + fx[fi], pos.y - 2 + fy[fi], 2, 1.5);
+                }
+              }
+            } else {
+              // Urban kit: street lamps, metal benches, food carts
+              if (hash < 25) {
+                // Street lamp with warm glow
+                pg.stroke(80, 80, 90, 180);
+                pg.strokeWeight(0.8);
+                pg.line(pos.x, pos.y, pos.x, pos.y - 12);
+                pg.noStroke();
+                pg.fill(255, 220, 120, 110);
+                pg.ellipse(pos.x, pos.y - 12, 4, 3);
+                pg.fill(255, 220, 120, 22);
+                pg.ellipse(pos.x, pos.y, 16, 8);
+              } else if (hash < 40) {
+                // Metal bench
+                pg.noStroke();
+                pg.fill(70, 70, 80, 160);
+                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
+                pg.fill(90, 90, 100, 130);
+                pg.rect(pos.x - 3, pos.y - 2, 6, 1);
+              } else if (hash < 48 && (nId === 'aggregator' || nId === 'gaming')) {
+                // Food cart — only in aggregator/gaming neighborhoods
+                pg.noStroke();
+                pg.fill(160, 80, 40, 180);
+                pg.rect(pos.x - 3, pos.y - 4, 6, 4);
+                pg.fill(200, 100, 50, 150);
+                pg.rect(pos.x - 3, pos.y - 5, 6, 1);
+                // Umbrella/canopy
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 100);
+                pg.ellipse(pos.x, pos.y - 7, 8, 4);
+              }
+            }
+          }
+        }
+
+        pg.pop();
+        console.log('[Buffer] Ground buffer rendered');
+      }
+
+      // ── Pre-render buildings (Layer 1) to off-screen buffer ──
+      function renderBuildingsToBuffer() {
+        const wb = worldBoundsRef.current;
+        const bg = buildingBufferRef.current;
+        if (!bg) return;
+
+        const currentBuildings = buildingsRef.current;
+        if (!currentBuildings || currentBuildings.length === 0) return;
+
+        bg.clear();
+        bg.noSmooth();
+        bg.pixelDensity(1);
+
+        bg.push();
+        bg.translate(-wb.minX, -wb.bMinY);
+
+        // Sort buildings back-to-front
+        const sorted = [...currentBuildings].sort((a, b) => {
+          const da = a.gridX + a.gridY;
+          const db = b.gridX + b.gridY;
+          return da !== db ? da - db : a.gridX - b.gridX;
+        });
+
+        for (const building of sorted) {
+          const pos = worldToScreen(building.gridX, building.gridY);
+          const bh = BUILDING_HEIGHTS[building.type] || 80;
+          const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
+          const tierScale = td.spriteScale;
+
+          const sprite = getSprite(building.sprite);
+
+          if (sprite) {
+            const sw = sprite.width * tierScale;
+            const sh = sprite.height * tierScale;
+
+            // Sponsor buildings: always full brightness
+            if (building.isSponsor) {
+              bg.tint(255, 250, 240, 255);
+            } else {
+              bg.tint(220, 223, 228, 255); // mid-day default
+            }
+
+            bg.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - sh, sw, sh);
+            bg.noTint();
+          } else {
+            // Procedural fallback
+            const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
+            const heightMod = nStyle.baseHeight || 1.0;
+            const buildH = bh * tierScale * heightMod;
+            if (buildH > 1) {
+              drawIsoBox(bg, pos.x, pos.y, buildH, building.tint, building.activity, 0.6, building.sector, building.buildingStyle);
+            }
+          }
+        }
+
+        bg.pop();
+        needsBufferRebuildRef.current = false;
+        console.log('[Buffer] Building buffer rendered');
+      }
+
       p.setup = () => {
         const w = containerRef.current.offsetWidth;
         const h = containerRef.current.offsetHeight;
         p.createCanvas(w, h);
         p.pixelDensity(1);
         p.noSmooth();
+        p.frameRate(30);
         starsRef.current = createStars(w, h);
+        p5ReadyRef.current = true;
+
+        // ── Compute world bounds for off-screen buffers ──
+        const OUTSKIRT = 8;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let gy = -OUTSKIRT; gy < rows + OUTSKIRT; gy++) {
+          for (let gx = -OUTSKIRT; gx < cols + OUTSKIRT; gx++) {
+            const s = worldToScreen(gx, gy);
+            if (s.x - TILE_W / 2 < minX) minX = s.x - TILE_W / 2;
+            if (s.x + TILE_W / 2 > maxX) maxX = s.x + TILE_W / 2;
+            if (s.y - TILE_H / 2 < minY) minY = s.y - TILE_H / 2;
+            if (s.y + TILE_H / 2 > maxY) maxY = s.y + TILE_H / 2;
+          }
+        }
+        // Pad for safety
+        minX -= 32; maxX += 32; minY -= 32; maxY += 32;
+        const gW = Math.ceil(maxX - minX);
+        const gH = Math.ceil(maxY - minY);
+
+        // Building buffer needs extra height above for tall buildings
+        const bMinY = minY - 600; // buildings extend upward
+        const bH = Math.ceil(maxY - bMinY);
+
+        worldBoundsRef.current = { minX, minY, w: gW, h: gH, bMinY, bH };
+
+        // Cap buffer sizes to avoid GPU memory issues (max ~4096x4096 on most GPUs)
+        const maxDim = 4096;
+        const groundW = Math.min(gW, maxDim);
+        const groundH = Math.min(gH, maxDim);
+        const bldgW = Math.min(gW, maxDim);
+        const bldgH = Math.min(bH, maxDim);
+
+        groundBufferRef.current = p.createGraphics(groundW, groundH);
+        buildingBufferRef.current = p.createGraphics(bldgW, bldgH);
+
+        console.log(`[Buffer] Ground: ${groundW}x${groundH}, Buildings: ${bldgW}x${bldgH}`);
+
+        // Initial ground render
+        renderGroundToBuffer();
       };
 
       p.draw = () => {
@@ -1390,163 +1968,19 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         // ── Ambient city glow (shifts warm at dawn/dusk) ──
         p.noStroke();
-        for (let r = 280; r > 0; r -= 10) {
+        for (let r = 280; r > 0; r -= 40) {
           const alpha = (1 - r / 280) * dn.glowIntensity;
           p.fill(dn.glowR, dn.glowG, dn.glowB, alpha * 255);
           p.ellipse(gridCenter.x, gridCenter.y - 40, r * 5, r * 2.5);
         }
 
-        // ── City Outskirts (water, parks, shoreline) ──────────────────
-        const OUTSKIRT_MARGIN = 8; // tiles beyond the city grid
-        // Tighter culling margin for outskirts — flat tiles, no tall buildings
-        const vpMarginOutskirts = TILE_W; // 64px is enough for flat iso tiles
-        for (let gy = -OUTSKIRT_MARGIN; gy < rows + OUTSKIRT_MARGIN; gy++) {
-          for (let gx = -OUTSKIRT_MARGIN; gx < cols + OUTSKIRT_MARGIN; gx++) {
-            // Skip tiles that are inside the city grid (drawn separately)
-            if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) continue;
-
-            const pos = worldToScreen(gx, gy);
-            // Viewport culling — tight bounds for flat outskirt tiles
-            if (pos.x < vpLeft - vpMarginOutskirts || pos.x > vpRight + vpMarginOutskirts ||
-                pos.y < vpTop - vpMarginOutskirts || pos.y > vpBottom + vpMarginOutskirts) continue;
-
-            // Distance from city edge
-            const dxEdge = gx < 0 ? -gx : gx >= cols ? gx - cols + 1 : 0;
-            const dyEdge = gy < 0 ? -gy : gy >= rows ? gy - rows + 1 : 0;
-            const edgeDist = Math.max(dxEdge, dyEdge);
-
-            // ── Determine terrain type based on distance and position ──
-            if (edgeDist <= 2) {
-              // Shore / boardwalk — transition zone
-              const checker = (gx + gy) % 2 === 0;
-              const shoreLight = checker ? 15 : 8;
-              const parkChance = ((gx * 7 + gy * 13) % 11) / 11;
-              if (parkChance > 0.6) {
-                // Park/green patches near shore
-                const greenPulse = 0.7 + Math.sin(fc * 0.01 + gx * 0.3 + gy * 0.5) * 0.15;
-                drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
-                  [15, 45 * greenPulse, 20, 160],
-                  [20, 55, 25, 50]);
-                // Tree sprite (or procedural fallback)
-                if (parkChance > 0.8 && edgeDist === 1) {
-                  if (scale >= 0.5) {
-                    // Deterministic tree type selection
-                    const treeIdx = ((gx * 7 + gy * 13) % 3);
-                    const treeId = TREE_SPRITES[treeIdx];
-                    const treeObj = ENV_OBJECTS.find(o => o.id === treeId);
-                    const treeSprite = getSprite(`env_${treeId}`);
-                    if (treeSprite && treeObj) {
-                      p.image(treeSprite, pos.x - treeObj.w / 2, pos.y - treeObj.h + 8, treeObj.w, treeObj.h);
-                    } else {
-                      // Procedural fallback
-                      const treeY = pos.y - 4;
-                      p.fill(20, 70, 30, 180);
-                      p.noStroke();
-                      p.ellipse(pos.x, treeY, 6, 5);
-                      p.fill(40, 90, 40, 150);
-                      p.ellipse(pos.x, treeY - 2, 4, 3);
-                    }
-                  } else {
-                    // Low zoom — procedural fallback
-                    const treeY = pos.y - 4;
-                    p.fill(20, 70, 30, 180);
-                    p.noStroke();
-                    p.ellipse(pos.x, treeY, 6, 5);
-                    p.fill(40, 90, 40, 150);
-                    p.ellipse(pos.x, treeY - 2, 4, 3);
-                  }
-                }
-                // Bench on park tiles
-                if (parkChance > 0.7 && parkChance <= 0.8 && edgeDist === 1 && scale >= 0.5) {
-                  const benchSprite = getSprite('env_bench');
-                  if (benchSprite) {
-                    p.image(benchSprite, pos.x - 16, pos.y - 24, 32, 32);
-                  }
-                }
-              } else {
-                // Concrete boardwalk
-                drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
-                  [18 + shoreLight, 22 + shoreLight, 30 + shoreLight, 140],
-                  [25, 30, 40, 40]);
-                // Street lamp sprite (or procedural fallback)
-                if ((gx + gy) % 5 === 0 && edgeDist === 1) {
-                  if (scale >= 0.5) {
-                    const lampSprite = getSprite('env_street-lamp');
-                    if (lampSprite) {
-                      p.image(lampSprite, pos.x - 16, pos.y - 40, 32, 48);
-                    } else {
-                      // Procedural fallback
-                      p.fill(255, 200, 100, 100 + dn.night * 100);
-                      p.noStroke();
-                      p.ellipse(pos.x, pos.y - 8, 2, 2);
-                      if (dn.night > 0.2) {
-                        p.fill(255, 200, 100, dn.night * 30);
-                        p.ellipse(pos.x, pos.y - 6, 8, 6);
-                      }
-                      p.stroke(60, 60, 70, 120);
-                      p.strokeWeight(0.5);
-                      p.line(pos.x, pos.y, pos.x, pos.y - 8);
-                      p.noStroke();
-                    }
-                  } else {
-                    // Procedural fallback at low zoom
-                    p.fill(255, 200, 100, 100 + dn.night * 100);
-                    p.noStroke();
-                    p.ellipse(pos.x, pos.y - 8, 2, 2);
-                    if (dn.night > 0.2) {
-                      p.fill(255, 200, 100, dn.night * 30);
-                      p.ellipse(pos.x, pos.y - 6, 8, 6);
-                    }
-                    p.stroke(60, 60, 70, 120);
-                    p.strokeWeight(0.5);
-                    p.line(pos.x, pos.y, pos.x, pos.y - 8);
-                    p.noStroke();
-                  }
-                }
-                // Food cart on boardwalk tiles (sparse)
-                if (parkChance > 0.5 && parkChance <= 0.6 && (gx + gy) % 7 === 0 && edgeDist === 1 && scale >= 0.5) {
-                  const cartSprite = getSprite('env_food-cart');
-                  if (cartSprite) {
-                    p.image(cartSprite, pos.x - 24, pos.y - 40, 48, 48);
-                  }
-                }
-              }
-            } else {
-              // ── Water tiles ──
-              const waterDepth = Math.min(1, (edgeDist - 2) / 5);
-              const wavePhase = fc * 0.015 + gx * 0.4 + gy * 0.6;
-              const waveBright = Math.sin(wavePhase) * 8;
-              const checker = (gx + gy) % 2 === 0;
-
-              // Deep navy blue water with subtle wave animation
-              const wr = 8 + waveBright;
-              const wg = 18 + waveBright + waterDepth * 5;
-              const wb = 45 + waveBright - waterDepth * 10;
-              const wa = 130 + waterDepth * 50 + (checker ? 15 : 0);
-
-              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H,
-                [wr, wg, wb, wa],
-                [wr + 5, wg + 5, wb + 8, 25]);
-
-              // Water surface shimmer (sparkle effect)
-              if (dn.night < 0.5) {
-                const shimmer = Math.sin(fc * 0.08 + gx * 1.7 + gy * 2.3);
-                if (shimmer > 0.85) {
-                  p.fill(180, 220, 255, (shimmer - 0.85) * 800 * (1 - dn.night));
-                  p.noStroke();
-                  p.ellipse(pos.x + Math.sin(gx) * 5, pos.y + Math.cos(gy) * 2, 2, 1);
-                }
-              }
-
-              // Night water reflection (city light reflection on water)
-              if (dn.night > 0.3 && edgeDist <= 4) {
-                const reflectAlpha = dn.night * (1 - (edgeDist - 2) / 3) * 20;
-                p.fill(18, 100, 200, reflectAlpha);
-                p.noStroke();
-                p.ellipse(pos.x, pos.y, TILE_W * 0.6, TILE_H * 0.4);
-              }
-            }
-          }
+        // ── Layer 0: Ground buffer (pre-rendered outskirts + ground tiles) ──
+        if (groundBufferRef.current) {
+          const wb = worldBoundsRef.current;
+          const groundBrightness = Math.floor(lerp(140, 255, dn.day));
+          p.tint(groundBrightness, groundBrightness, groundBrightness + 5, 255);
+          p.image(groundBufferRef.current, wb.minX, wb.minY);
+          p.noTint();
         }
 
         // ── Ferry Boats on water ──────────────────────────────────────
@@ -1626,233 +2060,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── Ground tiles with neighborhood tinting ──
-        const occupiedCells = new Set();
-        if (currentBuildings) {
-          for (const b of currentBuildings) {
-            occupiedCells.add(`${b.gridX},${b.gridY}`);
-          }
-        }
-
-        // Road border rows/cols (neighborhood boundaries)
-        const roadRows = new Set([9, 10, 19, 20, 29, 30]);
-        const roadCols = new Set([11, 12, 13, 23, 24, 25, 36, 37, 38]);
-
-        for (let gy = 0; gy < rows; gy++) {
-          for (let gx = 0; gx < cols; gx++) {
-            const pos = worldToScreen(gx, gy);
-
-            // Viewport culling — skip off-screen ground tiles
-            if (pos.x < vpLeft - vpMarginGround || pos.x > vpRight + vpMarginGround ||
-                pos.y < vpTop - vpMarginGround || pos.y > vpBottom + vpMarginGround) {
-              continue;
-            }
-
-            const isOccupied = occupiedCells.has(`${gx},${gy}`);
-            const checker = (gx + gy) % 2 === 0;
-            const neighborhood = getNeighborhoodForCell(gx, gy);
-
-            // Check if this cell is a road/border
-            const isRoadH = roadRows.has(gy);
-            const isRoadV = roadCols.has(gx);
-            const isRoad = isRoadH || isRoadV;
-            const isIntersection = isRoadH && isRoadV;
-
-            let baseR = 13, baseG = 20, baseB = 35;
-            if (neighborhood) {
-              const nt = NEIGHBORHOOD_TINT[neighborhood.id];
-              if (nt) {
-                const ntMul = 0.18 + dn.groundBoost * 1.5;
-                baseR += nt[0] * ntMul;
-                baseG += nt[1] * ntMul;
-                baseB += nt[2] * ntMul;
-              }
-            }
-
-            if (isRoad) {
-              // ── Enhanced road tiles: asphalt with sidewalks & markings ──
-              const hw = TILE_W / 2;
-              const hh = TILE_H / 2;
-              const roadChecker = checker ? 6 : 0;
-              const sx = pos.x, sy = pos.y;
-
-              // Base asphalt — slightly textured via checker
-              const fillColor = isIntersection
-                ? [26 + roadChecker, 28 + roadChecker, 40 + roadChecker, 220]
-                : [20 + roadChecker, 24 + roadChecker, 36 + roadChecker, 210];
-              drawIsoDiamond(p, sx, sy, TILE_W, TILE_H, fillColor, null);
-
-              // ── Sidewalk borders — light gray edges where roads border non-road tiles ──
-              const leftNeighborRoad  = roadCols.has(gx - 1) || roadRows.has(gy);
-              const rightNeighborRoad = roadCols.has(gx + 1) || roadRows.has(gy);
-              const topNeighborRoad   = roadRows.has(gy - 1) || roadCols.has(gx);
-              const botNeighborRoad   = roadRows.has(gy + 1) || roadCols.has(gx);
-
-              p.noFill();
-              p.strokeWeight(1.5);
-              const sidewalkAlpha = 55 + dn.night * 30;
-
-              // Draw sidewalk edge on the iso-diamond borders that face non-road tiles
-              // Top-left edge (faces tile at gx-1, gy-1)
-              if (!roadCols.has(gx - 1) && !roadRows.has(gy - 1)) {
-                p.stroke(140, 145, 160, sidewalkAlpha);
-                p.line(sx, sy - hh, sx - hw, sy);
-              }
-              // Top-right edge (faces tile at gx+1, gy-1)
-              if (!roadCols.has(gx + 1) && !roadRows.has(gy - 1)) {
-                p.stroke(140, 145, 160, sidewalkAlpha);
-                p.line(sx, sy - hh, sx + hw, sy);
-              }
-              // Bottom-left edge (faces tile at gx-1, gy+1)
-              if (!roadCols.has(gx - 1) && !roadRows.has(gy + 1)) {
-                p.stroke(120, 125, 140, sidewalkAlpha);
-                p.line(sx - hw, sy, sx, sy + hh);
-              }
-              // Bottom-right edge (faces tile at gx+1, gy+1)
-              if (!roadCols.has(gx + 1) && !roadRows.has(gy + 1)) {
-                p.stroke(120, 125, 140, sidewalkAlpha);
-                p.line(sx + hw, sy, sx, sy + hh);
-              }
-              p.noStroke();
-
-              // ── Crosswalk markings at intersections ──
-              if (isIntersection) {
-                const cwAlpha = 90 + dn.night * 50;
-                p.fill(220, 220, 220, cwAlpha);
-                p.noStroke();
-                // Draw 3-4 parallel white stripes across the isometric diamond
-                for (let s = -2; s <= 2; s++) {
-                  const offset = s * 5;
-                  // Horizontal-oriented stripes (across the iso diamond)
-                  p.beginShape();
-                  p.vertex(sx + offset - 2, sy - 1);
-                  p.vertex(sx + offset + 2, sy - 1);
-                  p.vertex(sx + offset + 2, sy + 1);
-                  p.vertex(sx + offset - 2, sy + 1);
-                  p.endShape(p.CLOSE);
-                }
-                // Perpendicular set of stripes
-                for (let s = -2; s <= 2; s++) {
-                  const offset = s * 3;
-                  p.beginShape();
-                  p.vertex(sx - 1, sy + offset - 1.5);
-                  p.vertex(sx + 1, sy + offset - 1.5);
-                  p.vertex(sx + 1, sy + offset + 1.5);
-                  p.vertex(sx - 1, sy + offset + 1.5);
-                  p.endShape(p.CLOSE);
-                }
-              } else {
-                // ── Lane markings on straight road sections ──
-                const dashAlpha = 100 + dn.night * 50;
-
-                if (isRoadH && !isRoadV) {
-                  // Horizontal road — detect center rows for dashed yellow line
-                  const isCenterLane = (gy === 9 || gy === 19 || gy === 29);
-                  if (isCenterLane && (gx + gy) % 3 !== 0) {
-                    // Yellow dashed center line (isometric: runs left-right)
-                    p.fill(220, 200, 50, dashAlpha);
-                    p.noStroke();
-                    // Isometric-aligned dash: thin parallelogram
-                    p.beginShape();
-                    p.vertex(sx - 8, sy);
-                    p.vertex(sx - 4, sy - 1);
-                    p.vertex(sx + 8, sy);
-                    p.vertex(sx + 4, sy + 1);
-                    p.endShape(p.CLOSE);
-                  }
-                  // White edge line on outer lanes
-                  if ((gy === 10 || gy === 20 || gy === 30) && (gx + gy) % 5 < 3) {
-                    p.fill(180, 180, 190, dashAlpha * 0.5);
-                    p.noStroke();
-                    p.beginShape();
-                    p.vertex(sx - 6, sy + 2);
-                    p.vertex(sx - 3, sy + 1);
-                    p.vertex(sx + 6, sy + 2);
-                    p.vertex(sx + 3, sy + 3);
-                    p.endShape(p.CLOSE);
-                  }
-                }
-
-                if (isRoadV && !isRoadH) {
-                  // Vertical road — detect center cols for dashed yellow line
-                  const isCenterLane = (gx === 12 || gx === 24 || gx === 37);
-                  if (isCenterLane && (gx + gy) % 3 !== 0) {
-                    // Yellow dashed center line (isometric: runs up-down)
-                    p.fill(220, 200, 50, dashAlpha);
-                    p.noStroke();
-                    p.beginShape();
-                    p.vertex(sx, sy - 6);
-                    p.vertex(sx + 1, sy - 3);
-                    p.vertex(sx, sy + 6);
-                    p.vertex(sx - 1, sy + 3);
-                    p.endShape(p.CLOSE);
-                  }
-                  // White edge line on outer lanes
-                  if ((gx === 11 || gx === 23 || gx === 36) && (gx + gy) % 5 < 3) {
-                    p.fill(180, 180, 190, dashAlpha * 0.5);
-                    p.noStroke();
-                    p.beginShape();
-                    p.vertex(sx - 2, sy - 4);
-                    p.vertex(sx - 3, sy - 2);
-                    p.vertex(sx - 2, sy + 4);
-                    p.vertex(sx - 1, sy + 2);
-                    p.endShape(p.CLOSE);
-                  }
-                }
-              }
-
-              // ── Neighborhood border glow on road tiles ──
-              if (neighborhood) {
-                const nb = neighborhood.bounds;
-                const cr = parseInt(neighborhood.color.slice(1, 3), 16);
-                const cg = parseInt(neighborhood.color.slice(3, 5), 16);
-                const cb = parseInt(neighborhood.color.slice(5, 7), 16);
-                const glowAlpha = 70 + dn.night * 40;
-
-                p.strokeWeight(2);
-
-                // Left boundary of neighborhood (gx === nb.x1)
-                if (gx === nb.x1) {
-                  p.stroke(cr, cg, cb, glowAlpha);
-                  p.line(sx, sy - hh, sx - hw, sy);
-                  p.line(sx - hw, sy, sx, sy + hh);
-                }
-                // Right boundary (gx === nb.x2)
-                if (gx === nb.x2) {
-                  p.stroke(cr, cg, cb, glowAlpha);
-                  p.line(sx, sy - hh, sx + hw, sy);
-                  p.line(sx + hw, sy, sx, sy + hh);
-                }
-                // Top boundary (gy === nb.y1)
-                if (gy === nb.y1) {
-                  p.stroke(cr, cg, cb, glowAlpha);
-                  p.line(sx, sy - hh, sx - hw, sy);
-                  p.line(sx, sy - hh, sx + hw, sy);
-                }
-                // Bottom boundary (gy === nb.y2)
-                if (gy === nb.y2) {
-                  p.stroke(cr, cg, cb, glowAlpha);
-                  p.line(sx - hw, sy, sx, sy + hh);
-                  p.line(sx + hw, sy, sx, sy + hh);
-                }
-                p.noStroke();
-              }
-            } else {
-              // ── Regular ground tiles ──
-              const alphaBase = checker ? 170 : 135;
-              const fillColor = isOccupied
-                ? [baseR + 8, baseG + 8, baseB + 14, alphaBase + 40]
-                : [baseR, baseG, baseB, alphaBase];
-
-              const strokeColor = neighborhood
-                ? [baseR + 10, baseG + 15, baseB + 25, 55]
-                : [20, 26, 44, 35];
-
-              drawIsoDiamond(p, pos.x, pos.y, TILE_W, TILE_H, fillColor, strokeColor);
-            }
-          }
-        }
-
         // ── Neighborhood labels (scale-compensated: always readable) ──
         // LOD gating: skip labels when zoomed out too far
         if (scale >= 0.5) {
@@ -1907,6 +2114,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (currentPedestrians && currentPedestrians.length > 0) {
           for (let pedIdx = 0; pedIdx < currentPedestrians.length; pedIdx++) {
             const ped = currentPedestrians[pedIdx];
+
+            // Viewport culling — skip pedestrians outside visible area
+            if (ped.x < vpLeft - 50 || ped.x > vpRight + 50 ||
+                ped.y < vpTop - 50 || ped.y > vpBottom + 50) continue;
+
             const age = Date.now() - ped.spawnTime;
             const fadeIn = Math.min(age / 300, 1);
             const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
@@ -1931,19 +2143,15 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               if (sprite) {
                 // Draw character sprite with fade-in alpha
                 p.tint(255, 255 * fadeIn);
-                p.image(sprite, ped.x - 16, ped.y + bob - 28, 32, 32);
+                p.image(sprite, ped.x - 32, ped.y + bob - 56, 64, 64);
                 p.noTint();
               } else {
                 // Fallback: procedural pedestrian drawing
-                const cr = parseInt(pt.bodyColor.slice(1, 3), 16);
-                const cg = parseInt(pt.bodyColor.slice(3, 5), 16);
-                const cb = parseInt(pt.bodyColor.slice(5, 7), 16);
-                const hr = parseInt(pt.headColor.slice(1, 3), 16);
-                const hg = parseInt(pt.headColor.slice(3, 5), 16);
-                const hb = parseInt(pt.headColor.slice(5, 7), 16);
+                const [cr, cg, cb] = hexRgb(pt.bodyColor);
+                const [hr, hg, hb] = hexRgb(pt.headColor);
 
-                const pedH = 10;
-                const pedW = 4;
+                const pedH = 20;
+                const pedW = 8;
 
                 // Shadow
                 p.fill(0, 0, 0, 40 * fadeIn);
@@ -1953,36 +2161,34 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 // Legs (2-frame walk cycle)
                 const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
                 p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
-                p.rect(ped.x - 2 + walkPhase, ped.y + bob - 3, 1, 3);
-                p.rect(ped.x + 1 - walkPhase, ped.y + bob - 3, 1, 3);
+                p.rect(ped.x - 4 + walkPhase * 2, ped.y + bob - 6, 2, 6);
+                p.rect(ped.x + 2 - walkPhase * 2, ped.y + bob - 6, 2, 6);
 
                 // Body
                 p.fill(cr, cg, cb, 220 * fadeIn);
-                p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 3, pedW, pedH - 6);
+                p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 6, pedW, pedH - 12);
 
                 // Head
                 p.fill(hr, hg, hb, 220 * fadeIn);
-                p.rect(ped.x - 1.5, ped.y + bob - pedH, 3, 3);
+                p.rect(ped.x - 3, ped.y + bob - pedH, 6, 6);
 
                 // Hat (if type has one)
                 if (pt.hasHat) {
                   p.fill(cr, cg, cb, 200 * fadeIn);
-                  p.rect(ped.x - 2, ped.y + bob - pedH - 1, 4, 1);
+                  p.rect(ped.x - 4, ped.y + bob - pedH - 2, 8, 2);
                 }
               }
             } else {
-              // ── City LOD: Small dots (original style) ──
-              const ncr = parseInt(ped.color.slice(1, 3), 16);
-              const ncg = parseInt(ped.color.slice(3, 5), 16);
-              const ncb = parseInt(ped.color.slice(5, 7), 16);
+              // ── City LOD: Small dots (original style, 2x scaled) ──
+              const [ncr, ncg, ncb] = hexRgb(ped.color);
 
               p.fill(ncr, ncg, ncb, 30 * fadeIn);
               p.noStroke();
-              p.ellipse(ped.x, ped.y + bob - 1, ped.size * 4, ped.size * 2);
+              p.ellipse(ped.x, ped.y + bob - 1, ped.size * 8, ped.size * 4);
               p.fill(ncr, ncg, ncb, 200 * fadeIn);
-              p.rect(ped.x - ped.size / 2, ped.y + bob - ped.size, ped.size, ped.size);
+              p.rect(ped.x - ped.size, ped.y + bob - ped.size * 2, ped.size * 2, ped.size * 2);
               p.fill(255, 220, 180, 200 * fadeIn);
-              p.rect(ped.x - ped.size * 0.3, ped.y + bob - ped.size * 1.6, ped.size * 0.6, ped.size * 0.5);
+              p.rect(ped.x - ped.size * 0.6, ped.y + bob - ped.size * 3.2, ped.size * 1.2, ped.size * 1.0);
             }
           }
         }
@@ -1991,10 +2197,12 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const currentVehicles = getVehicles();
         if (currentVehicles && currentVehicles.length > 0) {
           for (const veh of currentVehicles) {
+            // Viewport culling — skip vehicles outside visible area
+            if (veh.x < vpLeft - 80 || veh.x > vpRight + 80 ||
+                veh.y < vpTop - 80 || veh.y > vpBottom + 80) continue;
+
             const vt = veh.vehType || { id: 'sedan', bodyColor: '#44AAFF', size: 4 };
-            const cr = parseInt(vt.bodyColor.slice(1, 3), 16);
-            const cg = parseInt(vt.bodyColor.slice(3, 5), 16);
-            const cb = parseInt(vt.bodyColor.slice(5, 7), 16);
+            const [cr, cg, cb] = hexRgb(vt.bodyColor);
             const s = veh.size;
 
             // Direction vector for front/rear positioning
@@ -2096,11 +2304,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── Buildings (depth-sorted back-to-front) ──
-        // Large margin so tall buildings (skyscrapers, mega) never get chopped
-        const bldgMargin = 500;
+        // ── Layer 1: Building buffer (pre-rendered building sprites) ──
+        if (buildingBufferRef.current) {
+          const wb = worldBoundsRef.current;
+          const bldgBrightness = Math.floor(lerp(160, 255, dn.day));
+          p.tint(bldgBrightness, bldgBrightness + 2, bldgBrightness + 6, 255);
+          p.image(buildingBufferRef.current, wb.minX, wb.bMinY);
+          p.noTint();
+        }
 
-        // Pre-compute scaled tile dimensions once per frame (avoids per-building multiply)
+        // ── Layer 2: Dynamic building overlays (glows, labels, effects) ──
+        const bldgMargin = 1200;
         const tierDims = {};
         for (const tierName of ['tiny', 'medium', 'large', 'skyscraper', 'mega']) {
           const ts = SIZE_TIERS[tierName].spriteScale;
@@ -2108,27 +2322,30 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         if (currentBuildings && currentBuildings.length > 0) {
-          const sorted = [...currentBuildings].sort((a, b) => {
-            const da = a.gridX + a.gridY;
-            const db = b.gridX + b.gridY;
-            return da !== db ? da - db : a.gridX - b.gridX;
-          });
+          // Cache sorted order — only re-sort when buildings array reference changes
+          if (currentBuildings !== lastBuildingsRef.current) {
+            lastBuildingsRef.current = currentBuildings;
+            sortedBuildingsRef.current = [...currentBuildings].sort((a, b) => {
+              const da = a.gridX + a.gridY;
+              const db = b.gridX + b.gridY;
+              return da !== db ? da - db : a.gridX - b.gridX;
+            });
+            const cells = new Set();
+            for (const b of currentBuildings) cells.add(`${b.gridX},${b.gridY}`);
+            occupiedCellsRef.current = cells;
+            // Trigger building buffer rebuild when buildings change
+            needsBufferRebuildRef.current = true;
+          }
+          const sorted = sortedBuildingsRef.current;
 
-          let culledCount = 0;
           for (const building of sorted) {
             const pos = worldToScreen(building.gridX, building.gridY);
 
-            // Viewport culling — skip buildings completely off-screen
+            // Viewport culling
             if (pos.x < vpLeft - bldgMargin || pos.x > vpRight + bldgMargin ||
-                pos.y < vpTop - bldgMargin * 2 || pos.y > vpBottom + bldgMargin) {
-              culledCount++;
+                pos.y < vpTop - bldgMargin * 3 || pos.y > vpBottom + bldgMargin) {
               continue;
             }
-
-            // Spawn animation
-            const elapsed = Date.now() - building.spawnTime;
-            const t = Math.min(elapsed / 800, 1);
-            const ease = 1 - Math.pow(1 - t, 3);
 
             const bh = BUILDING_HEIGHTS[building.type] || 80;
             const td = tierDims[building.sizeTier || 'medium'] || tierDims.medium;
@@ -2136,72 +2353,65 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const scaledTileW = td.tw;
             const scaledTileH = td.th;
 
-            // ── Sponsor glow (scale with tier — dramatic for mega) ──
-            if (building.isSponsor) {
-              const sponsorPulse = 0.4 + Math.sin(fc * 0.04) * 0.3;
-              // Outer diffuse glow
-              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 30);
+            // ── Sponsor glow (data-driven, not fake sine) ──
+            if (building.isSponsor && scale >= 0.4) {
+              const bd = blockDataRef.current;
+              let dataIntensity = 0.3; // baseline
+
+              if (bd) {
+                const proto = building.protocol;
+                if (proto === 'Alchemy') {
+                  // Alchemy powers the RPC — glow scales with transaction throughput
+                  dataIntensity = Math.min(1, (bd.transactionCount || 0) / 200);
+                } else if (proto === 'Dune') {
+                  // Dune — volume trend (higher volume = brighter)
+                  dataIntensity = Math.min(1, (bd.volumeUsd || 0) / 500000);
+                } else if (proto === 'LayerZero' || proto === 'Stargate') {
+                  // LayerZero — bridge activity
+                  dataIntensity = Math.min(1, (bd.bridgeCount || 0) / 10);
+                } else if (proto === 'GMX') {
+                  // GMX — ETH price movement (volatility = activity)
+                  dataIntensity = Math.min(1, Math.abs(bd.ethPriceChange || 0) * 50 + 0.3);
+                } else if (proto === 'Robinhood') {
+                  // Robinhood — active protocols (more protocols = busier exchange)
+                  dataIntensity = Math.min(1, (bd.activeProtocolCount || 0) / 15);
+                } else if (proto === 'Fhenix') {
+                  // Fhenix — encrypted tx proxy via contract interactions
+                  dataIntensity = Math.min(1, (bd.contractInteractions || bd.transactionCount || 0) / 150);
+                }
+              }
+
+              // Small flicker based on data (NOT sine wave)
+              const flicker = 0.85 + 0.15 * Math.sin(fc * 0.08 + (building.gridX * 7));
+              const intensity = dataIntensity * flicker;
+
+              p.fill(building.tint[0], building.tint[1], building.tint[2], intensity * 35);
               p.noStroke();
               p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 4, scaledTileH * 7);
-              // Inner bright glow
-              p.fill(building.tint[0], building.tint[1], building.tint[2], sponsorPulse * 60);
+              p.fill(building.tint[0], building.tint[1], building.tint[2], intensity * 70);
               p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 2, scaledTileH * 3.5);
             }
 
-            // ── Activity pulse glow (dramatic, multi-ring) ──
-            if (building.activity > 0) {
+            // ── Activity pulse glow ──
+            if (building.activity > 0 && scale >= 0.5) {
               const act = building.activity;
               const pulseBase = 0.5 + Math.sin(fc * 0.1) * 0.3;
               const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
               p.noStroke();
-              // Outer glow ring (faint, larger)
               if (act > 0.2) {
-                const outerAlpha = (act - 0.2) * pulseBase * 35;
-                p.fill(tr, tg, tb, outerAlpha);
+                p.fill(tr, tg, tb, (act - 0.2) * pulseBase * 35);
                 p.ellipse(pos.x, pos.y - bh * 0.3 * tierScale, scaledTileW * 2.4, scaledTileH * 3.5);
               }
-              // Inner glow (always visible when active)
-              const innerAlpha = act * pulseBase * 80;
-              p.fill(tr, tg, tb, innerAlpha);
+              p.fill(tr, tg, tb, act * pulseBase * 80);
               p.ellipse(pos.x, pos.y - bh * 0.4 * tierScale, scaledTileW * 1.4, scaledTileH * 2);
             }
 
-            // ── Render building (tier-scaled) ──
-            const sprite = getSprite(building.sprite);
-
-            p.push();
-            if (sprite) {
-              const sw = sprite.width * tierScale;
-              const sh = sprite.height * tierScale;
-              const drawH = sh * ease;
-
-              // Day/night tinting
-              if (building.isSponsor) {
-                p.tint(255, 250, 240, 255);
-              } else {
-                const brightness = lerp(180, 255, dn.day);
-                p.tint(brightness, brightness + 3, brightness + 8, 255);
-              }
-
-              p.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - drawH, sw, drawH);
-              p.noTint();
-            } else {
-              // Procedural fallback — also scale by tier + neighborhood height
-              const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
-              const heightMod = nStyle.baseHeight || 1.0;
-              const buildH = bh * ease * tierScale * heightMod;
-              if (buildH > 1) {
-                drawIsoBox(p, pos.x, pos.y, buildH, building.tint, building.activity, dn.windowMul, building.sector, building.buildingStyle);
-              }
-            }
-
-            // ── TVL prosperity glow (warm golden overlay on active protocol buildings) ──
+            // ── TVL prosperity glow ──
             if (building.protocol && scale >= 0.7) {
               const totalTvl = cityStatsRef.current?.totalTvl || 0;
-              const prosperity = Math.min(1, totalTvl / 15_000_000_000); // normalize against $15B
+              const prosperity = Math.min(1, totalTvl / 15_000_000_000);
               if (prosperity > 0.2) {
-                const glowAlpha = (prosperity - 0.2) * 8; // very subtle: max ~6.4
-                p.fill(255, 200, 50, glowAlpha);
+                p.fill(255, 200, 50, (prosperity - 0.2) * 8);
                 p.noStroke();
                 p.ellipse(pos.x, pos.y - bh * 0.3 * tierScale, scaledTileW * 1.2, scaledTileH * 2);
               }
@@ -2209,78 +2419,51 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             // ── Damage overlay ──
             if (building.isDamaged) {
-              const dmgSprite = getSprite('damaged');
-              if (dmgSprite) {
-                p.tint(255, 255, 255, 100);
-                p.image(dmgSprite, pos.x - dmgSprite.width / 2, pos.y + TILE_H / 2 - dmgSprite.height, dmgSprite.width, dmgSprite.height);
-                p.noTint();
-              }
               p.fill(123, 47, 190, 35);
               p.noStroke();
-              const hw2 = TILE_W / 2;
-              const hh2 = TILE_H / 2;
+              const hw2 = TILE_W / 2, hh2 = TILE_H / 2;
               p.beginShape();
-              p.vertex(pos.x - hw2, pos.y);
-              p.vertex(pos.x, pos.y + hh2);
-              p.vertex(pos.x, pos.y + hh2 - bh * tierScale);
-              p.vertex(pos.x - hw2, pos.y - bh * tierScale);
+              p.vertex(pos.x - hw2, pos.y); p.vertex(pos.x, pos.y + hh2);
+              p.vertex(pos.x, pos.y + hh2 - bh * tierScale); p.vertex(pos.x - hw2, pos.y - bh * tierScale);
               p.endShape(p.CLOSE);
               p.beginShape();
-              p.vertex(pos.x, pos.y + hh2);
-              p.vertex(pos.x + hw2, pos.y);
-              p.vertex(pos.x + hw2, pos.y - bh * tierScale);
-              p.vertex(pos.x, pos.y + hh2 - bh * tierScale);
+              p.vertex(pos.x, pos.y + hh2); p.vertex(pos.x + hw2, pos.y);
+              p.vertex(pos.x + hw2, pos.y - bh * tierScale); p.vertex(pos.x, pos.y + hh2 - bh * tierScale);
               p.endShape(p.CLOSE);
             }
 
-            // ── Protocol name label (scale-compensated for zoom clarity) ──
-            // LOD gating: skip building labels when zoomed out too far
+            // ── Protocol name labels (scale-compensated) ──
             if (scale >= 0.5 && building.protocol && building.permanent) {
               const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
-              const buildH = bh * ease * tierScale;
+              const buildH = bh * tierScale;
               p.textFont('monospace');
 
               if (building.isSponsor) {
-                // ── SPONSOR: ON-BUILDING text (scales with zoom for clarity) ──
                 const labelText = building.protocol.toUpperCase();
                 const faceW = scaledTileW * 0.45;
-
-                // Font size: scale-compensated so it's readable at any zoom
-                // Base: proportional to building face, then boost with invScale
                 const rawFontSize = Math.max(7, Math.min(14, faceW / labelText.length * 1.8));
-                // Blend between world-space and screen-space sizing
                 const zoomBoost = Math.max(1, invScale * 0.5);
                 const nameFontSize = rawFontSize * Math.min(zoomBoost, 2.5);
                 const nameY = pos.y - buildH * 0.45;
                 const nameX = pos.x - scaledTileW * 0.08;
 
-                // Dark banner behind name
                 const bannerW = nameFontSize * labelText.length * 0.6 + 14 * zoomBoost;
                 const bannerH = nameFontSize + 10 * zoomBoost;
-                p.fill(0, 0, 0, 200);
-                p.noStroke();
+                p.fill(0, 0, 0, 200); p.noStroke();
                 p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
-
-                // Colored border
-                p.noFill();
-                p.stroke(tr, tg, tb, 220);
+                p.noFill(); p.stroke(tr, tg, tb, 220);
                 p.strokeWeight(Math.max(1, 1.5 * zoomBoost));
                 p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
                 p.noStroke();
 
-                // Name text — BRIGHT
-                p.fill(tr, tg, tb, 255);
-                p.textSize(nameFontSize);
+                p.fill(tr, tg, tb, 255); p.textSize(nameFontSize);
                 p.textAlign(p.CENTER, p.CENTER);
                 p.text(labelText, nameX, nameY);
 
-                // "★ SPONSOR ★" sub-label
                 const subFontSize = Math.max(4, nameFontSize * 0.5);
-                p.fill(255, 215, 0, 220);
-                p.textSize(subFontSize);
+                p.fill(255, 215, 0, 220); p.textSize(subFontSize);
                 p.text('\u2605 SPONSOR \u2605', nameX, nameY + nameFontSize * 0.65 + 2 * zoomBoost);
 
-                // Neon accent lines
                 const lineH = bannerH * 0.8;
                 const lineX1 = nameX - bannerW / 2 - 2 * zoomBoost;
                 const lineX2 = nameX + bannerW / 2 + 2 * zoomBoost;
@@ -2291,45 +2474,31 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 p.line(lineX2, nameY - lineH / 2, lineX2, nameY + lineH / 2);
                 p.noStroke();
 
-                // Rooftop name plate (always visible, scales with zoom)
                 const roofY = pos.y - buildH - 6 * zoomBoost;
                 const roofFontSize = Math.max(5, nameFontSize * 0.65);
                 const roofW = roofFontSize * labelText.length * 0.55 + 10 * zoomBoost;
-                p.fill(tr, tg, tb, 50);
-                p.noStroke();
+                p.fill(tr, tg, tb, 50); p.noStroke();
                 p.ellipse(pos.x, roofY, roofW * 1.5, roofFontSize * 3);
-                p.fill(tr, tg, tb, 230);
-                p.textSize(roofFontSize);
+                p.fill(tr, tg, tb, 230); p.textSize(roofFontSize);
                 p.textAlign(p.CENTER, p.CENTER);
                 p.text(labelText, pos.x, roofY);
-
               } else {
-                // ── Regular protocol labels (scale-compensated) ──
                 const labelText = building.protocol;
-                const buildH2 = bh * ease * tierScale;
-                // Base font proportional to tier, with zoom boost
                 const rawFont = Math.max(5, Math.min(8, scaledTileW * 0.08));
                 const zoomBoost = Math.max(1, invScale * 0.4);
                 const fontSize = rawFont * Math.min(zoomBoost, 2.0);
-                const nameY = pos.y - buildH2 * 0.4;
+                const nameY = pos.y - bh * tierScale * 0.4;
                 const nameX = pos.x - scaledTileW * 0.06;
 
-                // Dark banner
                 const charW = fontSize * 0.58;
                 const labelW = labelText.length * charW + 8 * zoomBoost;
                 const pillH = fontSize + 4 * zoomBoost;
 
-                p.fill(0, 0, 0, 170);
-                p.noStroke();
+                p.fill(0, 0, 0, 170); p.noStroke();
                 p.rect(nameX - labelW / 2, nameY - pillH / 2, labelW, pillH, 1.5);
-
-                // Color accent line
                 p.fill(tr, tg, tb, 140);
                 p.rect(nameX - labelW * 0.4, nameY + pillH / 2 - 1.5, labelW * 0.8, Math.max(1, 1.5 * zoomBoost));
-
-                // Protocol name
-                p.fill(tr, tg, tb, 240);
-                p.textSize(fontSize);
+                p.fill(tr, tg, tb, 240); p.textSize(fontSize);
                 p.textAlign(p.CENTER, p.CENTER);
                 p.text(labelText, nameX, nameY);
               }
@@ -2342,8 +2511,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             // ── Data-driven visual effects ──
             drawDataEffects(p, building, pos, bh, tierScale, fc, dn, scale);
-
-            p.pop();
           }
         }
 
@@ -2351,6 +2518,96 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (currentParticles) {
           currentParticles.update();
           currentParticles.draw(p);
+        }
+
+        // ── Block Pulse Ripple — THE HEARTBEAT ──
+        const bp = blockPulseRef.current;
+        if (bp.active) {
+          const elapsed = Date.now() - bp.startTime;
+          const duration = 1500; // 1.5s ripple
+          if (elapsed < duration) {
+            const progress = elapsed / duration;
+            const maxRadius = 800;
+            const radius = progress * maxRadius;
+            const alpha = (1 - progress) * 0.6; // 60% → 0% opacity
+
+            // Color mapped from gasPrice (Arbitrum scale)
+            const gas = bp.gasPrice;
+            let pulseR, pulseG, pulseB;
+            if (gas < 0.03) {
+              // Low gas: Arbitrum Blue
+              pulseR = 74; pulseG = 144; pulseB = 217;
+            } else if (gas < 0.1) {
+              // Normal: Gold
+              pulseR = 201; pulseG = 168; pulseB = 76;
+            } else {
+              // High: Amber/Orange
+              pulseR = 232; pulseG = 135; pulseB = 26;
+            }
+
+            // Draw expanding ring from city center
+            p.noFill();
+            p.strokeWeight(3);
+            // Outer ring
+            p.stroke(pulseR, pulseG, pulseB, alpha * 255);
+            p.ellipse(gridCenter.x, gridCenter.y, radius * 2, radius);
+            // Inner glow ring
+            p.strokeWeight(6);
+            p.stroke(pulseR, pulseG, pulseB, alpha * 0.4 * 255);
+            p.ellipse(gridCenter.x, gridCenter.y, radius * 1.8, radius * 0.9);
+            p.noStroke();
+
+            // Center flash
+            if (progress < 0.2) {
+              const flashAlpha = (1 - progress / 0.2) * 0.3;
+              p.fill(pulseR, pulseG, pulseB, flashAlpha * 255);
+              p.ellipse(gridCenter.x, gridCenter.y, 120, 60);
+            }
+          } else {
+            bp.active = false;
+          }
+        }
+
+        // ── City Lights Overlay (gas-driven glow on buildings) ──
+        const gasPrice = blockDataRef.current?.gasPrice || 0;
+        if (scale >= 0.5 && gasPrice > 0) {
+          // Building window glow intensity based on gas price (Arbitrum scale)
+          let glowAlpha, glowR2, glowG2, glowB2;
+          if (gasPrice < 0.03) {
+            // Low gas: dim cool blue
+            glowAlpha = 0.08;
+            glowR2 = 100; glowG2 = 160; glowB2 = 255;
+          } else if (gasPrice < 0.1) {
+            // Normal: warm amber
+            glowAlpha = 0.12;
+            glowR2 = 255; glowG2 = 200; glowB2 = 120;
+          } else {
+            // High gas: intense amber-orange, street lights flicker
+            glowAlpha = 0.18;
+            glowR2 = 255; glowG2 = 160; glowB2 = 60;
+          }
+
+          // Apply subtle gas-driven glow to visible buildings
+          const bd = blockDataRef.current;
+          const sortedBldgs = lastBuildingsRef.current;
+          if (sortedBldgs && sortedBldgs.length > 0) {
+            for (let bi = 0; bi < sortedBldgs.length; bi++) {
+              const building = sortedBldgs[bi];
+              const pos = worldToScreen(building.gridX, building.gridY);
+              if (pos.x < vpLeft - 100 || pos.x > vpRight + 100 ||
+                  pos.y < vpTop - 200 || pos.y > vpBottom + 100) continue;
+
+              const bh = (BUILDING_HEIGHTS[building.sizeTier] || 40) * (building.tierScale || 1);
+              // Flicker effect at high gas
+              const flicker = gasPrice > 0.1 ? (0.7 + 0.3 * Math.sin(fc * 0.3 + bi * 1.7)) : 1;
+              const finalAlpha = glowAlpha * flicker * dn.windowMul;
+
+              // Window glow beneath building
+              p.fill(glowR2, glowG2, glowB2, finalAlpha * 255);
+              p.noStroke();
+              p.ellipse(pos.x, pos.y - bh * 0.3, 40, 20);
+            }
+          }
         }
 
         p.pop(); // End camera transform
@@ -2385,6 +2642,18 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (currentWeather) {
           currentWeather.update(p.width, p.height);
           currentWeather.render(p, cam.x, cam.y, p.width, p.height);
+        }
+
+        // ── Buffer rebuild check (async sprite loading) ──
+        const spriteCount = spriteLoadedOkRef.current.size;
+        if (spriteCount !== lastSpriteCountRef.current || needsBufferRebuildRef.current) {
+          if (Date.now() - lastBufferRebuildRef.current > 2000) {
+            renderGroundToBuffer();
+            renderBuildingsToBuffer();
+            lastSpriteCountRef.current = spriteCount;
+            lastBufferRebuildRef.current = Date.now();
+            needsBufferRebuildRef.current = false;
+          }
         }
 
       };
@@ -2442,6 +2711,46 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         return false; // Prevent page scroll
       };
 
+      // ── Hover detection for building tooltips ──
+      p.mouseMoved = () => {
+        if (dragRef.current.active) return;
+        if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) {
+          if (hoveredGridRef.current.gx !== -1) {
+            hoveredGridRef.current = { gx: -1, gy: -1 };
+            if (onHoverBuildingRef.current) onHoverBuildingRef.current(null, 0, 0);
+          }
+          return;
+        }
+
+        const gridCenter = worldToScreen(gridCenterGX, gridCenterGY);
+        const scale = scaleRef.current;
+        const cam = camRef.current;
+
+        // Screen -> world space (invert camera transform)
+        const worldX = (p.mouseX - p.width / 2 - cam.x) / scale + gridCenter.x;
+        const worldY = (p.mouseY - p.height / 2 - cam.y) / scale + gridCenter.y;
+
+        // World -> grid coordinates (invert isometric projection)
+        const gx = Math.floor(worldX / (TILE_W / 2) / 2 + worldY / (TILE_H / 2) / 2);
+        const gy = Math.floor(worldY / (TILE_H / 2) / 2 - worldX / (TILE_W / 2) / 2);
+
+        // Only update if grid cell changed
+        if (gx === hoveredGridRef.current.gx && gy === hoveredGridRef.current.gy) return;
+        hoveredGridRef.current = { gx, gy };
+
+        // Find protocol building at this grid cell
+        const currentBuildings = buildingsRef.current;
+        if (!currentBuildings) return;
+
+        const building = currentBuildings.find(
+          b => b.protocol && b.permanent && b.gridX === gx && b.gridY === gy
+        );
+
+        if (onHoverBuildingRef.current) {
+          onHoverBuildingRef.current(building || null, p.mouseX, p.mouseY);
+        }
+      };
+
       p.windowResized = () => {
         if (containerRef.current) {
           const w = containerRef.current.offsetWidth;
@@ -2455,6 +2764,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
     p5Ref.current = new p5(sketch, containerRef.current);
 
     return () => {
+      p5ReadyRef.current = false;
       if (p5Ref.current) {
         p5Ref.current.remove();
         p5Ref.current = null;
