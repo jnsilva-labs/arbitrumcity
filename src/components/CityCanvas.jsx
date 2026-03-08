@@ -2203,53 +2203,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── Neighborhood labels (scale-compensated: always readable) ──
-        // LOD gating: skip labels when zoomed out too far
-        if (scale >= 0.5) {
-        p.textAlign(p.CENTER, p.CENTER);
-        for (const n of NEIGHBORHOODS) {
-          const centerGX = (n.bounds.x1 + n.bounds.x2) / 2;
-          const centerGY = (n.bounds.y1 + n.bounds.y2) / 2;
-          const labelPos = worldToScreen(centerGX, centerGY);
-
-          // Viewport culling for labels (generous margin for large text)
-          if (labelPos.x < vpLeft - 300 || labelPos.x > vpRight + 300 ||
-              labelPos.y < vpTop - 200 || labelPos.y > vpBottom + 200) continue;
-
-          const cr = parseInt(n.color.slice(1, 3), 16);
-          const cg = parseInt(n.color.slice(3, 5), 16);
-          const cb = parseInt(n.color.slice(5, 7), 16);
-          const pulse = 0.7 + Math.sin(fc * 0.015) * 0.3;
-
-          // Scale-compensated text: multiply by invScale so it stays ~12px on screen
-          // at any zoom level, then clamp to reasonable world-space bounds
-          const screenTargetSize = 12; // desired screen-space px
-          const baseSize = Math.max(6, Math.min(40, screenTargetSize * invScale));
-
-          p.textFont('monospace');
-
-          const labelText = n.name.toUpperCase();
-          const pillW = labelText.length * (baseSize * 0.55) + 16 * invScale;
-          const pillH = baseSize + 6 * invScale;
-          p.fill(10, 15, 30, 180);
-          p.noStroke();
-          p.rect(labelPos.x - pillW / 2, labelPos.y - pillH / 2 - 4 * invScale, pillW, pillH, 3 * invScale);
-
-          // Color accent line under text
-          p.fill(cr, cg, cb, pulse * 140);
-          p.rect(labelPos.x - pillW * 0.35, labelPos.y + pillH / 2 - 5 * invScale, pillW * 0.7, 1.5 * invScale);
-
-          // Glow text (behind — larger, translucent)
-          p.textSize(baseSize + 1 * invScale);
-          p.fill(cr, cg, cb, pulse * 50);
-          p.text(labelText, labelPos.x, labelPos.y - 4 * invScale);
-
-          // Main text (crisp, bright)
-          p.textSize(baseSize);
-          p.fill(cr, cg, cb, 245);
-          p.text(labelText, labelPos.x, labelPos.y - 4 * invScale);
-        }
-        } // end LOD gate: neighborhood labels
+        // ── Neighborhood labels — DISABLED until city architecture is finalized ──
+        // (kept for re-enable later)
 
         // ── Pedestrians (behind buildings for depth) ──
         const currentPedestrians = getPedestrians();
@@ -2583,77 +2538,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               p.endShape(p.CLOSE);
             }
 
-            // ── Protocol name labels (scale-compensated) ──
-            if (scale >= 0.5 && building.protocol && building.permanent) {
-              const tr = building.tint[0], tg = building.tint[1], tb = building.tint[2];
-              const buildH = bh * tierScale;
-              p.textFont('monospace');
-
-              if (building.isSponsor) {
-                const labelText = building.protocol.toUpperCase();
-                const faceW = scaledTileW * 0.45;
-                const rawFontSize = Math.max(7, Math.min(14, faceW / labelText.length * 1.8));
-                const zoomBoost = Math.max(1, invScale * 0.5);
-                const nameFontSize = rawFontSize * Math.min(zoomBoost, 2.5);
-                const nameY = pos.y - buildH * 0.45;
-                const nameX = pos.x - scaledTileW * 0.08;
-
-                const bannerW = nameFontSize * labelText.length * 0.6 + 14 * zoomBoost;
-                const bannerH = nameFontSize + 10 * zoomBoost;
-                p.fill(0, 0, 0, 200); p.noStroke();
-                p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
-                p.noFill(); p.stroke(tr, tg, tb, 220);
-                p.strokeWeight(Math.max(1, 1.5 * zoomBoost));
-                p.rect(nameX - bannerW / 2, nameY - bannerH / 2, bannerW, bannerH, 2);
-                p.noStroke();
-
-                p.fill(tr, tg, tb, 255); p.textSize(nameFontSize);
-                p.textAlign(p.CENTER, p.CENTER);
-                p.text(labelText, nameX, nameY);
-
-                const subFontSize = Math.max(4, nameFontSize * 0.5);
-                p.fill(255, 215, 0, 220); p.textSize(subFontSize);
-                p.text('\u2605 SPONSOR \u2605', nameX, nameY + nameFontSize * 0.65 + 2 * zoomBoost);
-
-                const lineH = bannerH * 0.8;
-                const lineX1 = nameX - bannerW / 2 - 2 * zoomBoost;
-                const lineX2 = nameX + bannerW / 2 + 2 * zoomBoost;
-                const linePulse = 0.6 + Math.sin(fc * 0.06) * 0.4;
-                p.stroke(tr, tg, tb, linePulse * 160);
-                p.strokeWeight(Math.max(1, zoomBoost));
-                p.line(lineX1, nameY - lineH / 2, lineX1, nameY + lineH / 2);
-                p.line(lineX2, nameY - lineH / 2, lineX2, nameY + lineH / 2);
-                p.noStroke();
-
-                const roofY = pos.y - buildH - 6 * zoomBoost;
-                const roofFontSize = Math.max(5, nameFontSize * 0.65);
-                const roofW = roofFontSize * labelText.length * 0.55 + 10 * zoomBoost;
-                p.fill(tr, tg, tb, 50); p.noStroke();
-                p.ellipse(pos.x, roofY, roofW * 1.5, roofFontSize * 3);
-                p.fill(tr, tg, tb, 230); p.textSize(roofFontSize);
-                p.textAlign(p.CENTER, p.CENTER);
-                p.text(labelText, pos.x, roofY);
-              } else {
-                const labelText = building.protocol;
-                const rawFont = Math.max(5, Math.min(8, scaledTileW * 0.08));
-                const zoomBoost = Math.max(1, invScale * 0.4);
-                const fontSize = rawFont * Math.min(zoomBoost, 2.0);
-                const nameY = pos.y - bh * tierScale * 0.4;
-                const nameX = pos.x - scaledTileW * 0.06;
-
-                const charW = fontSize * 0.58;
-                const labelW = labelText.length * charW + 8 * zoomBoost;
-                const pillH = fontSize + 4 * zoomBoost;
-
-                p.fill(0, 0, 0, 170); p.noStroke();
-                p.rect(nameX - labelW / 2, nameY - pillH / 2, labelW, pillH, 1.5);
-                p.fill(tr, tg, tb, 140);
-                p.rect(nameX - labelW * 0.4, nameY + pillH / 2 - 1.5, labelW * 0.8, Math.max(1, 1.5 * zoomBoost));
-                p.fill(tr, tg, tb, 240); p.textSize(fontSize);
-                p.textAlign(p.CENTER, p.CENTER);
-                p.text(labelText, nameX, nameY);
-              }
-            }
+            // ── Protocol name labels — DISABLED until city architecture is finalized ──
+            // (sponsor banners, protocol pills, roof labels all disabled)
 
             // ── ETH crash red warning glow on DeFi/Lending/RWA district buildings ──
             {

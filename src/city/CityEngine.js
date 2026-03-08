@@ -49,6 +49,42 @@ export function isSidewalkCell(gx, gy) {
   return !isRoad && (SIDEWALK_ROWS.has(gy) || SIDEWALK_COLS.has(gx));
 }
 
+// Footprint clearance — checks that the ENTIRE centered footprint is free of roads & other buildings
+// This replaces the old fixed-buffer isNearRoad approach with geometry-aware checking:
+// A mega building at (gx,gy) with footprint [5,5] checks 25 cells centered on anchor
+// If ANY cell in the footprint is a road cell or already occupied, the position is invalid
+export function isFootprintClear(gx, gy, tier) {
+  const [fw, fh] = SIZE_TIERS[tier].gridFootprint;
+  const halfW = Math.floor(fw / 2);
+  const halfH = Math.floor(fh / 2);
+  for (let dy = -halfH; dy <= halfH; dy++) {
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      const fx = gx + dx, fy = gy + dy;
+      if (fx < 0 || fx >= GRID_COLS || fy < 0 || fy >= GRID_ROWS) return false;
+      if (isRoadCell(fx, fy)) return false;
+      if (grid[fy * GRID_COLS + fx]) return false;
+    }
+  }
+  return true;
+}
+
+// Mark the centered footprint as occupied after placing a building
+export function markFootprint(gx, gy, building, sizeTier) {
+  grid[gy * GRID_COLS + gx] = building;
+  const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
+  const halfW = Math.floor(fw / 2);
+  const halfH = Math.floor(fh / 2);
+  for (let dy = -halfH; dy <= halfH; dy++) {
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      if (dx === 0 && dy === 0) continue; // anchor already set
+      const fx = gx + dx, fy = gy + dy;
+      if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
+        grid[fy * GRID_COLS + fx] = building;
+      }
+    }
+  }
+}
+
 // Isometric tile dimensions (screen pixels)
 export const TILE_W = 64;
 export const TILE_H = 32;
@@ -72,13 +108,16 @@ const BUILDING_TIERS = {
 
 // ── Metropolis Size Tiers ──
 // spriteScale = MULTIPLIER on native sprite dimensions
-// 5x base, dialed back 15%
+// Manhattan constraint: sponsor base (96px) fits one city block (~448px)
+// gridFootprint = centered area marked as OCCUPIED after placement (prevents overlap)
+//   [5,5] = radius-2 from anchor, [3,3] = radius-1, [1,1] = anchor only
+// The footprint ensures no two buildings share the same cells AND no footprint cell is a road
 export const SIZE_TIERS = {
   tiny:       { spriteScale: 3.8,  gridFootprint: [1, 1] },
-  medium:     { spriteScale: 6.8,  gridFootprint: [1, 1] },
-  large:      { spriteScale: 6.0,  gridFootprint: [1, 1] },
-  skyscraper: { spriteScale: 7.6,  gridFootprint: [1, 1] },
-  mega:       { spriteScale: 8.5,  gridFootprint: [1, 1] },
+  medium:     { spriteScale: 4.69, gridFootprint: [3, 3] },
+  large:      { spriteScale: 5.70, gridFootprint: [3, 3] },
+  skyscraper: { spriteScale: 5.0,  gridFootprint: [3, 3] },
+  mega:       { spriteScale: 4.67, gridFootprint: [5, 5] },
 };
 
 // Sponsor protocols — guaranteed prominence
@@ -512,7 +551,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Chainlink AI', type: 'skyscraper', gridX: 40, gridY: 63, tint: [55, 200, 210],   sector: 'ai', sprite: 'chainlink_ai' },
   { protocol: 'Arkham',       type: 'office',     gridX: 47, gridY: 62, tint: [0, 180, 200],    sector: 'ai', sprite: 'arkham' },
   { protocol: 'Nansen',       type: 'office',     gridX: 53, gridY: 63, tint: [0, 220, 180],    sector: 'ai', sprite: 'nansen' },
-  { protocol: 'Dune Analytics',type:'skyscraper',  gridX: 60, gridY: 62, tint: [255, 160, 60],   sector: 'ai', sprite: 'dune' },
+  // Dune Analytics removed — duplicate of sponsor 'Dune' in infra district
   { protocol: 'DefiLlama',    type: 'office',     gridX: 42, gridY: 67, tint: [100, 255, 200],  sector: 'ai', sprite: 'defillama' },
   { protocol: 'Token Terminal',type:'commercial',  gridX: 50, gridY: 68, tint: [0, 230, 160],    sector: 'ai', sprite: 'token_terminal' },
   { protocol: 'Parsec',       type: 'office',     gridX: 57, gridY: 67, tint: [0, 200, 220],    sector: 'ai', sprite: 'parsec' },
@@ -1397,16 +1436,16 @@ export function getTierConfig(tierName) {
 }
 
 // ---------------------------------------------------------------------------
-// Find nearest valid cell that isn't a road or already occupied
-function findNearestValidCell(gx, gy) {
-  for (let r = 1; r <= 5; r++) {
+// Find nearest valid cell where the full footprint is clear of roads and occupied cells
+function findNearestValidCell(gx, gy, tier = 'medium') {
+  for (let r = 1; r <= 15; r++) {
     for (let dx = -r; dx <= r; dx++) {
       for (let dy = -r; dy <= r; dy++) {
         if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
         const nx = gx + dx;
         const ny = gy + dy;
         if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS &&
-            !isRoadCell(nx, ny) && !grid[ny * GRID_COLS + nx]) {
+            isFootprintClear(nx, ny, tier)) {
           return { gx: nx, gy: ny };
         }
       }
@@ -1514,46 +1553,103 @@ function hasAdjacentResidential(gx, gy) {
 // Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
-  // Minimum grid-cell spacing between large buildings (prevents visual overlap at high spriteScale)
-  const TIER_MIN_SPACING = { mega: 6, skyscraper: 4, large: 3, medium: 2, tiny: 1 };
+  // Generous spacing — city planner approach: maximize breathing room
+  // These are MANHATTAN distances between building centers
+  // Must be > sum of both buildings' visual half-widths to prevent visual overlap
+  const TIER_MIN_SPACING = { mega: 12, skyscraper: 9, large: 7, medium: 5, tiny: 3 };
 
   // Track placed protocol positions for spacing enforcement
   const placedProtocols = []; // { gx, gy, tier }
 
+  // Get neighborhood bounds for a sector name
+  function getNeighborhoodBounds(sector) {
+    const aliases = { perps: 'derivatives', social: 'governance', ai: 'infra' };
+    const sectorId = sector?.toLowerCase();
+    const nh = NEIGHBORHOODS.find(n =>
+      n.id === sectorId || n.sector.toLowerCase() === sectorId ||
+      n.id === aliases[sectorId]
+    );
+    return nh ? nh.bounds : null;
+  }
+
+  // Check if a cell is within a neighborhood's bounds
+  function isInBounds(gx, gy, bounds) {
+    if (!bounds) return true; // no bounds = allow anywhere
+    return gx >= bounds.x1 && gx <= bounds.x2 && gy >= bounds.y1 && gy <= bounds.y2;
+  }
+
   function findSpacedCell(startGx, startGy, tier, sector) {
-    const minDist = TIER_MIN_SPACING[tier] || 1;
-    // Check if start position has enough spacing from already-placed large buildings
+    const minDist = TIER_MIN_SPACING[tier] || 2;
+    const bounds = getNeighborhoodBounds(sector);
+
+    // Calculate min distance from already-placed buildings
     const isTooClose = (cx, cy) => {
       for (const placed of placedProtocols) {
-        const placedMinDist = TIER_MIN_SPACING[placed.tier] || 1;
+        const placedMinDist = TIER_MIN_SPACING[placed.tier] || 2;
         const requiredDist = Math.max(minDist, placedMinDist);
         const dist = Math.abs(cx - placed.gx) + Math.abs(cy - placed.gy); // Manhattan
         if (dist < requiredDist) return true;
       }
       return false;
     };
+
+    // Calculate sum of distances from all placed buildings (higher = more breathing room)
+    const totalSpacing = (cx, cy) => {
+      let sum = 0;
+      for (const placed of placedProtocols) {
+        sum += Math.abs(cx - placed.gx) + Math.abs(cy - placed.gy);
+      }
+      return sum;
+    };
+
+    const isValidCell = (cx, cy) =>
+      cx >= 0 && cx < GRID_COLS && cy >= 0 && cy < GRID_ROWS &&
+      isFootprintClear(cx, cy, tier) &&
+      isInBounds(cx, cy, bounds) && !isTooClose(cx, cy);
+
     // Try original position first
-    if (!isRoadCell(startGx, startGy) && !grid[startGy * GRID_COLS + startGx] && !isTooClose(startGx, startGy)) {
+    if (isValidCell(startGx, startGy)) {
       return { gx: startGx, gy: startGy };
     }
-    // Spiral outward to find a valid spaced cell (stay in same neighborhood)
-    for (let r = 1; r <= 10; r++) {
+
+    // Collect ALL valid candidates in the neighborhood, pick the one with most breathing room
+    let bestCell = null;
+    let bestSpacing = -1;
+    const searchRadius = 15; // generous search
+
+    for (let r = 1; r <= searchRadius; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+          const nx = startGx + dx, ny = startGy + dy;
+          if (!isValidCell(nx, ny)) continue;
+          const spacing = totalSpacing(nx, ny);
+          if (spacing > bestSpacing) {
+            bestSpacing = spacing;
+            bestCell = { gx: nx, gy: ny };
+          }
+        }
+      }
+      // If we found a valid cell with good spacing, use it (don't keep searching forever)
+      if (bestCell && r >= 3) break;
+    }
+    if (bestCell) return bestCell;
+
+    // Fallback: relax spacing but enforce footprint clearance
+    for (let r = 1; r <= searchRadius; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dy = -r; dy <= r; dy++) {
           if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
           const nx = startGx + dx, ny = startGy + dy;
           if (nx < 0 || nx >= GRID_COLS || ny < 0 || ny >= GRID_ROWS) continue;
-          if (isRoadCell(nx, ny) || grid[ny * GRID_COLS + nx]) continue;
-          if (isTooClose(nx, ny)) continue;
-          return { gx: nx, gy: ny };
+          if (!isFootprintClear(nx, ny, tier)) continue;
+          if (isInBounds(nx, ny, bounds)) return { gx: nx, gy: ny };
         }
       }
     }
-    // Fallback: just avoid roads
-    if (isRoadCell(startGx, startGy)) {
-      return findNearestValidCell(startGx, startGy);
-    }
-    return { gx: startGx, gy: startGy };
+
+    // Last resort: find nearest cell with clear footprint
+    return findNearestValidCell(startGx, startGy, tier);
   }
 
   // Phase 1: Place all protocol buildings (sponsors first for priority)
@@ -1603,23 +1699,10 @@ function initCity() {
       sizeTier,
     };
 
-    grid[gy * GRID_COLS + gx] = building;
+    // Mark centered footprint as occupied (prevents nearby buildings from overlapping)
+    markFootprint(gx, gy, building, sizeTier);
     buildings.push(building);
     placedProtocols.push({ gx, gy, tier: sizeTier });
-
-    // Register multi-cell footprint for skyscraper (2×2) and mega (3×3)
-    const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
-    if (fw > 1 || fh > 1) {
-      for (let dy = 0; dy < fh; dy++) {
-        for (let dx = 0; dx < fw; dx++) {
-          if (dx === 0 && dy === 0) continue; // anchor cell already set
-          const fx = gx + dx, fy = gy + dy;
-          if (fx < GRID_COLS && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
-            grid[fy * GRID_COLS + fx] = building; // same building ref
-          }
-        }
-      }
-    }
   }
 
   // Phase 1.5: Place campus buildings — _sky and _mega variant annexes near parent protocols
@@ -1637,12 +1720,10 @@ function initCity() {
     // Clamp to grid
     gx = Math.max(0, Math.min(GRID_COLS - 1, gx));
     gy = Math.max(0, Math.min(GRID_ROWS - 1, gy));
-    // Shift off roads
-    if (isRoadCell(gx, gy)) {
-      const shifted = findNearestValidCell(gx, gy);
-      gx = shifted.gx;
-      gy = shifted.gy;
-    }
+    // Use spacing-aware placement (keeps in neighborhood, avoids roads)
+    const campusPlaced = findSpacedCell(gx, gy, campus.sizeTier, campus.sector);
+    gx = campusPlaced.gx;
+    gy = campusPlaced.gy;
     // Skip if occupied
     if (grid[gy * GRID_COLS + gx]) continue;
 
@@ -1668,23 +1749,10 @@ function initCity() {
       sizeTier: campus.sizeTier,
     };
 
-    grid[gy * GRID_COLS + gx] = building;
+    // Mark centered footprint as occupied
+    markFootprint(gx, gy, building, campus.sizeTier);
     buildings.push(building);
     placedProtocols.push({ gx, gy, tier: campus.sizeTier });
-
-    // Register multi-cell footprint
-    const [fw, fh] = SIZE_TIERS[campus.sizeTier].gridFootprint;
-    if (fw > 1 || fh > 1) {
-      for (let dy = 0; dy < fh; dy++) {
-        for (let dx = 0; dx < fw; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const fx = gx + dx, fy = gy + dy;
-          if (fx < GRID_COLS && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
-            grid[fy * GRID_COLS + fx] = building;
-          }
-        }
-      }
-    }
   }
 
   // Phase 2: Reserve cells — roads + sponsor clear zones + important building buffers
@@ -1832,42 +1900,37 @@ function initCity() {
       type = zoning.allowedTypes[0];
     }
 
-    // Large/skyscraper buildings need 2-cell spacing (more breathing room)
-    // Multi-cell footprint check: mega=3x3, skyscraper=2x2, large=2x2
-    if (sizeTier === 'mega' || sizeTier === 'skyscraper') {
-      const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
-      let canPlaceMulti = true;
-      for (let dx2 = 0; dx2 < fw; dx2++) {
-        for (let dy2 = 0; dy2 < fh; dy2++) {
-          const cx = gx + dx2, cy = gy + dy2;
-          if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlaceMulti = false; break; }
-          if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlaceMulti = false; break; }
-          if (grid[cy * GRID_COLS + cx]) { canPlaceMulti = false; break; }
-          if (reservedCells.has(cy * GRID_COLS + cx)) { canPlaceMulti = false; break; }
-        }
-        if (!canPlaceMulti) break;
-      }
-      if (!canPlaceMulti) {
-        // Downgrade: mega→skyscraper→large
+    // Use centered footprint clearance — checks ALL cells in the building's footprint
+    // against roads, sidewalks, occupied cells, and reserved cells
+    if (sizeTier === 'mega' || sizeTier === 'skyscraper' || sizeTier === 'large' || sizeTier === 'medium') {
+      if (!isFootprintClear(gx, gy, sizeTier)) {
+        // Downgrade: mega→skyscraper→large→medium→tiny
         if (sizeTier === 'mega') {
-          sizeTier = 'skyscraper';
-          type = 'skyscraper';
-          // Re-check 2x2 for skyscraper
-          let canPlace2x2 = true;
-          for (let dx2 = 0; dx2 < 2; dx2++) {
-            for (let dy2 = 0; dy2 < 2; dy2++) {
-              const cx = gx + dx2, cy = gy + dy2;
-              if (cx >= GRID_COLS || cy >= GRID_ROWS) { canPlace2x2 = false; break; }
-              if (isRoadCell(cx, cy) || isSidewalkCell(cx, cy)) { canPlace2x2 = false; break; }
-              if (grid[cy * GRID_COLS + cx]) { canPlace2x2 = false; break; }
-              if (reservedCells.has(cy * GRID_COLS + cx)) { canPlace2x2 = false; break; }
+          sizeTier = 'skyscraper'; type = 'skyscraper';
+          if (!isFootprintClear(gx, gy, sizeTier)) {
+            sizeTier = 'large'; type = 'office';
+            if (!isFootprintClear(gx, gy, sizeTier)) {
+              sizeTier = 'medium'; type = 'commercial';
+              if (!isFootprintClear(gx, gy, sizeTier)) {
+                sizeTier = 'tiny'; type = 'residential';
+              }
             }
-            if (!canPlace2x2) break;
           }
-          if (!canPlace2x2) { sizeTier = 'large'; type = 'office'; }
+        } else if (sizeTier === 'skyscraper') {
+          sizeTier = 'large'; type = 'office';
+          if (!isFootprintClear(gx, gy, sizeTier)) {
+            sizeTier = 'medium'; type = 'commercial';
+            if (!isFootprintClear(gx, gy, sizeTier)) {
+              sizeTier = 'tiny'; type = 'residential';
+            }
+          }
+        } else if (sizeTier === 'large') {
+          sizeTier = 'medium'; type = 'commercial';
+          if (!isFootprintClear(gx, gy, sizeTier)) {
+            sizeTier = 'tiny'; type = 'residential';
+          }
         } else {
-          sizeTier = 'large';
-          type = 'office';
+          sizeTier = 'tiny'; type = 'residential';
         }
       }
     }
@@ -1943,21 +2006,8 @@ function initCity() {
       sizeTier,
     };
 
-    grid[gy * GRID_COLS + gx] = building;
-
-    // Mark multi-cell footprint: mega=3x3, skyscraper=2x2
-    if (sizeTier === 'skyscraper' || sizeTier === 'mega') {
-      const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
-      for (let dx2 = 0; dx2 < fw; dx2++) {
-        for (let dy2 = 0; dy2 < fh; dy2++) {
-          if (dx2 === 0 && dy2 === 0) continue;
-          const fx = gx + dx2, fy = gy + dy2;
-          if (fx < GRID_COLS && fy < GRID_ROWS) {
-            grid[fy * GRID_COLS + fx] = building;
-          }
-        }
-      }
-    }
+    // Mark centered footprint as occupied
+    markFootprint(gx, gy, building, sizeTier);
 
     buildings.push(building);
     fillerCount++;
