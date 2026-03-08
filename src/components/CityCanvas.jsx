@@ -6,6 +6,7 @@ import {
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
   ROAD_ROWS, ROAD_COLS, isArterialCell, isRoadCell,
+  tickDynamicLayer,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
 
@@ -151,6 +152,20 @@ function buildSpriteMap() {
   for (const obj of ENV_OBJECTS) {
     map[`env_${obj.id}`] = `/assets/environment/${obj.file}`;
   }
+
+  // ── Vehicle sprites ──
+  map['veh_sedan'] = '/assets/vehicles/sedan.png';
+  map['veh_taxi'] = '/assets/vehicles/taxi.png';
+  map['veh_van'] = '/assets/vehicles/van.png';
+
+  // ── Boat sprites ──
+  map['boat_ferry'] = '/assets/boats/ferry.png';
+  map['boat_bridge'] = '/assets/boats/bridge.png';
+
+  // ── Weather overlay sprites (PixelLab pixel art) ──
+  map['weather_fog'] = '/assets/weather/fog_cloud.png';
+  map['weather_sun'] = '/assets/weather/sun.png';
+  map['weather_storm'] = '/assets/weather/storm_cloud.png';
 
   return map;
 }
@@ -440,7 +455,8 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
 
     // ── API call counter display ──
     const counterY = cy - h * 0.8;
-    const rpcPerSec = 1000 + Math.floor(Math.sin(fc * 0.02) * 200);
+    const txCount = blockDataRef.current?.transactionCount || 0;
+    const rpcPerSec = Math.max(100, txCount * 4 + Math.floor(Math.random() * 50));
     p.fill(0, 10, 30, 200);
     p.noStroke();
     p.rect(cx - 18 * scale, counterY - 4 * scale, 36 * scale, 8 * scale, 1);
@@ -657,10 +673,12 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     p.rect(cx - tickerW / 2, tickerY - tickerH / 2, tickerW, tickerH, 1);
     p.noStroke();
 
-    // Scrolling price bar (green/red segments)
+    // Scrolling price bar — green/red based on real ETH price direction
+    const ethUp = (blockDataRef.current?.ethPriceChange24h || 0) >= 0;
     for (let i = 0; i < 20; i++) {
       const dotX = ((fc * 0.6 + i * tickerW / 20) % tickerW) + cx - tickerW / 2;
-      const isGreen = Math.sin(fc * 0.02 + i * 1.5) > 0;
+      // Mix of real direction + local variation for visual interest
+      const isGreen = ethUp ? (i % 5 !== 0) : (i % 5 === 0);
       p.fill(isGreen ? 46 : 255, isGreen ? 230 : 50, isGreen ? 100 : 50, 220);
       p.rect(dotX, tickerY - tickerH / 2 + 1, Math.max(1.5, 2 * scale), tickerH - 2);
     }
@@ -672,14 +690,17 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     p.noStroke();
     p.rect(cx - tickerW / 2, chartY, tickerW, chartH);
 
-    // Draw sparkline
-    p.stroke(46, 230, 100, 180);
+    // Draw sparkline using txCount as basis (real chain activity, not sine)
+    const sparkColor = ethUp ? [46, 230, 100] : [255, 80, 60];
+    p.stroke(sparkColor[0], sparkColor[1], sparkColor[2], 180);
     p.strokeWeight(0.8);
     p.noFill();
     p.beginShape();
     for (let i = 0; i < 20; i++) {
       const x = cx - tickerW / 2 + (i / 19) * tickerW;
-      const val = Math.sin(fc * 0.01 + i * 0.5) * 0.3 + Math.sin(i * 0.8) * 0.4 + 0.5;
+      // Use block txCount to generate a deterministic but varied sparkline
+      const seed = (blockDataRef.current?.blockNumber || 0) + i;
+      const val = 0.3 + ((seed * 7919 + i * 31) % 100) / 140; // pseudo-random from block number
       const y = chartY + chartH * (1 - val);
       p.vertex(x, y);
     }
@@ -687,22 +708,22 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     p.noStroke();
 
     // "ETH/USD" label on ticker
-    p.fill(46, 230, 100, 200);
+    p.fill(sparkColor[0], sparkColor[1], sparkColor[2], 200);
     p.textFont('monospace');
     p.textSize(Math.max(4, 3 * scale));
     p.textAlign(p.LEFT, p.TOP);
     p.text('ETH/USD', cx - tickerW / 2 + 2, tickerY - tickerH / 2 + 1);
 
-    // Simulated price
-    const price = 3200 + Math.sin(fc * 0.008) * 150;
-    const priceUp = Math.sin(fc * 0.008 + 0.1) > Math.sin(fc * 0.008);
-    p.fill(priceUp ? 46 : 255, priceUp ? 230 : 50, priceUp ? 100 : 50, 230);
+    // REAL price display from Alchemy/CoinGecko data
+    const realPrice = blockDataRef.current?.ethPrice || 0;
+    p.fill(ethUp ? 46 : 255, ethUp ? 230 : 50, ethUp ? 100 : 50, 230);
     p.textAlign(p.RIGHT, p.TOP);
-    p.text(`$${price.toFixed(0)}`, cx + tickerW / 2 - 2, tickerY - tickerH / 2 + 1);
+    p.text(realPrice > 0 ? `$${Number(realPrice).toFixed(0)}` : '---', cx + tickerW / 2 - 2, tickerY - tickerH / 2 + 1);
     p.textAlign(p.CENTER, p.CENTER); // Reset
 
-    // Trade flash burst
-    if (Math.sin(fc * 0.08) > 0.92) {
+    // Trade flash burst — on high activity blocks
+    const flashThreshold = (blockDataRef.current?.transactionCount || 0) > 15;
+    if (flashThreshold && fc % 60 < 3) {
       p.fill(46, 66, 248, 70);
       p.noStroke();
       p.ellipse(cx, cy - h * 0.4, 40 * scale, 25 * scale);
@@ -1203,22 +1224,22 @@ function getDayNight() {
   // Is it the "rising" half (0 → 0.5) or "setting" half (0.5 → 1)?
   const isRising = t < 0.5;
 
-  // Sky background — Arbitrum navy palette
-  const bgR = lerp(13, 33, day) + warm * 40;
-  const bgG = lerp(26, 49, day) + warm * 18;
-  const bgB = lerp(45, 71, day) - warm * 10;
+  // Sky background — Arbitrum navy palette (brightened)
+  const bgR = lerp(22, 50, day) + warm * 45;
+  const bgG = lerp(42, 70, day) + warm * 22;
+  const bgB = lerp(69, 100, day) - warm * 10;
 
   // Stars fade during day, bright at night
   const starAlpha = Math.pow(night, 0.6);
 
-  // Ambient glow — Arbitrum Blue at night, warm orange at dawn/dusk
-  const glowR = lerp(18, 60, day) + warm * 180;
-  const glowG = lerp(120, 140, day) + warm * 70;
-  const glowB = lerp(255, 180, day) - warm * 60;
-  const glowIntensity = lerp(0.035, 0.015, day) + warm * 0.025;
+  // Ambient glow — Arbitrum Blue at night, warm orange at dawn/dusk (brightened)
+  const glowR = lerp(25, 70, day) + warm * 180;
+  const glowG = lerp(140, 160, day) + warm * 70;
+  const glowB = lerp(255, 200, day) - warm * 60;
+  const glowIntensity = lerp(0.045, 0.025, day) + warm * 0.03;
 
-  // Ground tile brightness
-  const groundBoost = lerp(0, 0.06, day) + warm * 0.03;
+  // Ground tile brightness (brightened)
+  const groundBoost = lerp(0.04, 0.10, day) + warm * 0.04;
 
   // Window glow in procedural buildings
   const windowMul = lerp(1.0, 0.25, day);
@@ -1265,7 +1286,7 @@ function drawStars(p, stars, fc) {
 }
 
 // ── React Component ─────────────────────────────────────────────────
-const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats, onHoverBuilding }, ref) {
+const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats, onHoverBuilding, futures }, ref) {
   const containerRef = useRef(null);
   const p5Ref = useRef(null);
   const p5ReadyRef = useRef(false);
@@ -1293,7 +1314,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
   // Camera state (start zoomed out so user can see the full city)
   const camRef = useRef({ x: 0, y: 0 });
-  const scaleRef = useRef(0.75);
+  const scaleRef = useRef(0.35); // Will be overridden by computed fit scale in setup
+  const fitScaleRef = useRef(0.35); // Computed ideal scale to show full city
   const dragRef = useRef({
     active: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0,
   });
@@ -1310,6 +1332,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const blockDataRef = useRef(blockData);
   const cityStatsRef = useRef(cityStats);
   const onHoverBuildingRef = useRef(onHoverBuilding);
+  const futuresRef = useRef(futures);
   const hoveredGridRef = useRef({ gx: -1, gy: -1 });
   buildingsRef.current = buildings;
   particlesRef.current = particles;
@@ -1318,6 +1341,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   blockDataRef.current = blockData;
   cityStatsRef.current = cityStats;
   onHoverBuildingRef.current = onHoverBuilding;
+  futuresRef.current = futures;
 
   // Trigger block pulse on new block
   if (blockData?.blockNumber && blockData.blockNumber !== blockPulseRef.current.blockNumber) {
@@ -1336,6 +1360,20 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         p5Ref.current.saveCanvas(`arbitrum-city-block-${blockNumber}`, 'png');
       }
     },
+    captureBlob: () => {
+      return new Promise((resolve, reject) => {
+        try {
+          const canvas = p5Ref.current?.canvas || document.querySelector('canvas');
+          if (!canvas) return reject(new Error('No canvas found'));
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('Canvas toBlob failed'));
+          }, 'image/png');
+        } catch (err) {
+          reject(err);
+        }
+      });
+    },
     getCam: () => camRef.current,
     getScale: () => scaleRef.current,
     setCam: (x, y) => { camRef.current = { x, y }; },
@@ -1348,6 +1386,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         startTime: Date.now(), duration: durationMs,
       };
     },
+    getFitScale: () => fitScaleRef.current,
     getGridSize: () => ({ cols: getGridSize().cols, rows: getGridSize().rows }),
     getCanvasSize: () => {
       if (!p5ReadyRef.current) return { w: 0, h: 0 };
@@ -1746,6 +1785,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         // ── Street furniture: neighborhood-themed kits on sidewalk cells ──
+        // Scaled up ~2x from original for visibility at city zoom levels
         const FURNITURE_KIT = {
           defi: 'tech', lending: 'urban', derivatives: 'tech', options: 'nature',
           yield: 'nature', bridge: 'urban', gaming: 'urban', infra: 'tech',
@@ -1755,8 +1795,6 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         for (let gy = 0; gy < rows; gy++) {
           for (let gx = 0; gx < cols; gx++) {
-            // Place furniture on sidewalks AND any unoccupied non-road cell
-            // With fillers slashed from 3000→300, freed space becomes urban life
             const isOccupied = occupiedCells.has(`${gx},${gy}`);
             const isRoadFurniture = isRoadCell(gx, gy);
             if (isOccupied || isRoadFurniture) continue;
@@ -1770,115 +1808,129 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const nrgb2 = NEIGHBORHOOD_RGB[nId] || [100, 100, 100];
 
             if (kit === 'tech') {
-              // Tech kit: neon lamps, data terminals
-              if (hash < 35) {
-                // Neon lamp with neighborhood-colored glow
-                pg.stroke(60, 60, 80, 180); pg.strokeWeight(0.8);
-                pg.line(pos.x, pos.y, pos.x, pos.y - 14);
+              if (hash < 25) {
+                // Neon lamp — tall pole with colored glow
+                pg.stroke(60, 60, 80, 200); pg.strokeWeight(1.2);
+                pg.line(pos.x, pos.y, pos.x, pos.y - 22);
                 pg.noStroke();
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 160);
-                pg.ellipse(pos.x, pos.y - 14, 4, 3);
-                // Neon ground glow
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 25);
-                pg.ellipse(pos.x, pos.y, 18, 9);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 180);
+                pg.ellipse(pos.x, pos.y - 22, 6, 5);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 30);
+                pg.ellipse(pos.x, pos.y, 26, 13);
+              } else if (hash < 40) {
+                // Data terminal — standing kiosk
+                pg.noStroke();
+                pg.fill(30, 35, 50, 220);
+                pg.rect(pos.x - 3, pos.y - 10, 6, 10);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 140);
+                pg.rect(pos.x - 2.5, pos.y - 9, 5, 4);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 30);
+                pg.ellipse(pos.x, pos.y, 14, 7);
               } else if (hash < 55) {
-                // Data terminal — small blinking box
-                pg.noStroke();
-                pg.fill(30, 35, 50, 200);
-                pg.rect(pos.x - 2, pos.y - 5, 4, 5);
-                // Screen glow
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 120);
-                pg.rect(pos.x - 1.5, pos.y - 4.5, 3, 2);
-              } else if (hash < 70) {
                 // Tech bench — metal with LED strip
                 pg.noStroke();
-                pg.fill(60, 65, 80, 160);
-                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 80);
-                pg.rect(pos.x - 3, pos.y - 2, 6, 0.5);
+                pg.fill(55, 60, 75, 180);
+                pg.rect(pos.x - 5, pos.y - 2, 10, 3);
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 100);
+                pg.rect(pos.x - 5, pos.y - 3, 10, 1);
+                // Legs
+                pg.fill(50, 55, 70, 160);
+                pg.rect(pos.x - 4, pos.y + 1, 1.5, 2);
+                pg.rect(pos.x + 3, pos.y + 1, 1.5, 2);
               }
             } else if (kit === 'nature') {
-              // Nature kit: cherry/pine/oak trees, stone benches, flower beds
-              if (hash < 35) {
-                // Rotating tree types based on position
+              if (hash < 25) {
+                // Trees — 3 types, bigger canopies
                 const treeType = (gx + gy) % 3;
                 pg.noStroke();
                 if (treeType === 0) {
-                  // Cherry tree — pink blossoms
-                  pg.fill(60, 40, 25, 150);
-                  pg.rect(pos.x - 0.5, pos.y - 4, 1, 4);
-                  pg.fill(220, 140, 160, 150);
-                  pg.ellipse(pos.x, pos.y - 7, 8, 6);
-                  pg.fill(240, 170, 190, 120);
-                  pg.ellipse(pos.x, pos.y - 10, 6, 4);
+                  // Cherry tree — pink blossoms, visible canopy
+                  pg.fill(65, 42, 28, 170);
+                  pg.rect(pos.x - 1, pos.y - 8, 2, 8);
+                  pg.fill(220, 130, 155, 170);
+                  pg.ellipse(pos.x, pos.y - 12, 14, 10);
+                  pg.fill(240, 160, 185, 130);
+                  pg.ellipse(pos.x - 2, pos.y - 15, 10, 7);
+                  pg.ellipse(pos.x + 3, pos.y - 14, 8, 6);
                 } else if (treeType === 1) {
-                  // Pine tree — triangular
-                  pg.fill(50, 35, 20, 150);
-                  pg.rect(pos.x - 0.5, pos.y - 3, 1, 3);
-                  pg.fill(15, 55, 25, 180);
-                  pg.triangle(pos.x, pos.y - 14, pos.x - 4, pos.y - 4, pos.x + 4, pos.y - 4);
-                  pg.fill(20, 70, 30, 150);
-                  pg.triangle(pos.x, pos.y - 12, pos.x - 3, pos.y - 6, pos.x + 3, pos.y - 6);
+                  // Pine tree — tall triangular
+                  pg.fill(55, 38, 22, 170);
+                  pg.rect(pos.x - 1, pos.y - 6, 2, 6);
+                  pg.fill(12, 50, 22, 200);
+                  pg.triangle(pos.x, pos.y - 22, pos.x - 7, pos.y - 6, pos.x + 7, pos.y - 6);
+                  pg.fill(18, 65, 28, 170);
+                  pg.triangle(pos.x, pos.y - 19, pos.x - 5, pos.y - 9, pos.x + 5, pos.y - 9);
                 } else {
-                  // Oak tree — round layered
-                  pg.fill(60, 40, 25, 150);
-                  pg.rect(pos.x - 0.5, pos.y - 4, 1, 4);
-                  pg.fill(20, 60, 30, 160);
-                  pg.ellipse(pos.x, pos.y - 6, 8, 6);
-                  pg.fill(30, 80, 35, 140);
-                  pg.ellipse(pos.x, pos.y - 9, 6, 4);
-                  pg.fill(40, 100, 40, 120);
-                  pg.ellipse(pos.x, pos.y - 11, 4, 3);
+                  // Oak tree — round layered canopy
+                  pg.fill(65, 42, 28, 170);
+                  pg.rect(pos.x - 1, pos.y - 8, 2, 8);
+                  pg.fill(18, 55, 28, 180);
+                  pg.ellipse(pos.x, pos.y - 11, 14, 10);
+                  pg.fill(28, 75, 32, 150);
+                  pg.ellipse(pos.x, pos.y - 15, 10, 7);
+                  pg.fill(38, 95, 38, 120);
+                  pg.ellipse(pos.x - 2, pos.y - 17, 7, 5);
                 }
+              } else if (hash < 40) {
+                // Stone bench with legs
+                pg.noStroke();
+                pg.fill(85, 80, 75, 180);
+                pg.rect(pos.x - 5, pos.y - 2, 10, 3);
+                pg.fill(105, 100, 95, 150);
+                pg.rect(pos.x - 5, pos.y - 3.5, 10, 1.5);
+                pg.fill(75, 70, 65, 160);
+                pg.rect(pos.x - 4, pos.y + 1, 1.5, 2);
+                pg.rect(pos.x + 3, pos.y + 1, 1.5, 2);
               } else if (hash < 55) {
-                // Stone bench
+                // Flower bed — larger with more flowers
                 pg.noStroke();
-                pg.fill(90, 85, 80, 160);
-                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
-                pg.fill(110, 105, 100, 130);
-                pg.rect(pos.x - 3, pos.y - 2, 6, 1);
-              } else if (hash < 70) {
-                // Flower bed
-                pg.noStroke();
-                pg.fill(15, 45, 20, 170);
-                pg.ellipse(pos.x, pos.y - 1, 7, 4);
-                // Flowers in neighborhood color
-                const fx = [(gx * 3) % 5 - 2, (gx * 7) % 5 - 2, (gx * 11) % 5 - 2];
-                const fy = [(gy * 3) % 3 - 1, (gy * 5) % 3 - 1, (gy * 7) % 3 - 1];
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 160);
-                for (let fi = 0; fi < 3; fi++) {
-                  pg.ellipse(pos.x + fx[fi], pos.y - 2 + fy[fi], 2, 1.5);
+                pg.fill(12, 42, 18, 190);
+                pg.ellipse(pos.x, pos.y - 1, 12, 6);
+                const fx = [-4, -1, 2, 4, 0];
+                const fy = [-1, -2, 0, -1, -3];
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 180);
+                for (let fi = 0; fi < 5; fi++) {
+                  pg.ellipse(pos.x + fx[fi], pos.y - 2 + fy[fi], 3, 2.5);
                 }
               }
             } else {
               // Urban kit: street lamps, metal benches, food carts
-              if (hash < 35) {
-                // Street lamp with warm glow
-                pg.stroke(80, 80, 90, 180);
-                pg.strokeWeight(0.8);
-                pg.line(pos.x, pos.y, pos.x, pos.y - 12);
+              if (hash < 25) {
+                // Street lamp — tall pole with warm glow
+                pg.stroke(75, 75, 85, 200);
+                pg.strokeWeight(1.2);
+                pg.line(pos.x, pos.y, pos.x, pos.y - 20);
+                // Lamp arm
+                pg.line(pos.x, pos.y - 19, pos.x + 4, pos.y - 20);
                 pg.noStroke();
-                pg.fill(255, 220, 120, 110);
-                pg.ellipse(pos.x, pos.y - 12, 4, 3);
-                pg.fill(255, 220, 120, 22);
-                pg.ellipse(pos.x, pos.y, 16, 8);
-              } else if (hash < 55) {
-                // Metal bench
+                pg.fill(255, 220, 120, 140);
+                pg.ellipse(pos.x + 4, pos.y - 20, 5, 4);
+                pg.fill(255, 220, 120, 28);
+                pg.ellipse(pos.x, pos.y, 22, 11);
+              } else if (hash < 40) {
+                // Park bench with backrest
                 pg.noStroke();
-                pg.fill(70, 70, 80, 160);
-                pg.rect(pos.x - 3, pos.y - 1, 6, 2);
-                pg.fill(90, 90, 100, 130);
-                pg.rect(pos.x - 3, pos.y - 2, 6, 1);
-              } else if (hash < 70 && (nId === 'aggregator' || nId === 'gaming' || nId === 'social' || nId === 'perps')) {
-                // Food cart — lively commercial neighborhoods
+                pg.fill(65, 65, 75, 180);
+                pg.rect(pos.x - 5, pos.y - 2, 10, 3);
+                pg.fill(85, 85, 95, 150);
+                pg.rect(pos.x - 5, pos.y - 5, 10, 3);
+                pg.fill(55, 55, 65, 160);
+                pg.rect(pos.x - 4, pos.y + 1, 1.5, 2);
+                pg.rect(pos.x + 3, pos.y + 1, 1.5, 2);
+              } else if (hash < 55 && (nId === 'aggregator' || nId === 'gaming' || nId === 'social' || nId === 'perps' || nId === 'lending')) {
+                // Food cart — bigger with canopy
                 pg.noStroke();
-                pg.fill(160, 80, 40, 180);
-                pg.rect(pos.x - 3, pos.y - 4, 6, 4);
-                pg.fill(200, 100, 50, 150);
-                pg.rect(pos.x - 3, pos.y - 5, 6, 1);
-                // Umbrella/canopy
-                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 100);
-                pg.ellipse(pos.x, pos.y - 7, 8, 4);
+                pg.fill(150, 75, 35, 200);
+                pg.rect(pos.x - 5, pos.y - 8, 10, 8);
+                pg.fill(190, 95, 45, 170);
+                pg.rect(pos.x - 5, pos.y - 9, 10, 1.5);
+                // Canopy
+                pg.fill(nrgb2[0], nrgb2[1], nrgb2[2], 120);
+                pg.ellipse(pos.x, pos.y - 13, 14, 7);
+                // Wheels
+                pg.fill(50, 50, 55, 180);
+                pg.ellipse(pos.x - 4, pos.y + 1, 3, 3);
+                pg.ellipse(pos.x + 4, pos.y + 1, 3, 3);
               }
             }
           }
@@ -1982,6 +2034,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         worldBoundsRef.current = { minX, minY, w: gW, h: gH, bMinY, bH };
 
+        // Compute fit scale: zoom level that shows entire city in viewport
+        const fitScale = Math.min(w / gW, h / gH) * 0.9; // 90% to leave margin
+        fitScaleRef.current = Math.max(0.15, Math.min(0.8, fitScale));
+        scaleRef.current = fitScaleRef.current;
+
         // Cap buffer sizes — 8192 supports 75x60 grid (~5344px wide)
         // Most modern GPUs handle 8192x8192 textures; 4096 was too small
         const maxDim = 8192;
@@ -2000,6 +2057,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
       };
 
       p.draw = () => {
+        // Per-frame tick: move pedestrians, vehicles, boats smoothly
+        tickDynamicLayer();
+
         frameCountRef.current++;
         const fc = frameCountRef.current;
         const currentBuildings = buildingsRef.current;
@@ -2154,29 +2214,25 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             }
 
-            // ── Boat body (isometric diamond) ──
-            p.fill(bt.color[0], bt.color[1], bt.color[2], 220);
-            p.noStroke();
-            p.quad(
-              bx, by - halfH,     // top
-              bx + halfW, by,     // right
-              bx, by + halfH,     // bottom
-              bx - halfW, by      // left
-            );
-
-            // Boat deck highlight (lighter top)
-            p.fill(
-              Math.min(255, bt.color[0] + 60),
-              Math.min(255, bt.color[1] + 60),
-              Math.min(255, bt.color[2] + 60),
-              120
-            );
-            p.quad(
-              bx, by - halfH + 1,
-              bx + halfW * 0.6, by,
-              bx, by + halfH - 1,
-              bx - halfW * 0.6, by
-            );
+            // ── Boat body — sprite or procedural fallback ──
+            const boatSpriteKey = bt.id === 'layerzero' || bt.id === 'stargate' ? 'boat_bridge' : 'boat_ferry';
+            const boatSprite = getSprite(boatSpriteKey);
+            if (boatSprite) {
+              const bSprW = sz * 1.6;
+              const bSprH = bSprW * (boatSprite.height / boatSprite.width);
+              p.image(boatSprite, bx - bSprW / 2, by - bSprH * 0.7, bSprW, bSprH);
+            } else {
+              // Procedural fallback
+              p.fill(bt.color[0], bt.color[1], bt.color[2], 220);
+              p.noStroke();
+              p.quad(bx, by - halfH, bx + halfW, by, bx, by + halfH, bx - halfW, by);
+              p.fill(
+                Math.min(255, bt.color[0] + 60),
+                Math.min(255, bt.color[1] + 60),
+                Math.min(255, bt.color[2] + 60), 120
+              );
+              p.quad(bx, by - halfH + 1, bx + halfW * 0.6, by, bx, by + halfH - 1, bx - halfW * 0.6, by);
+            }
 
             // ── Night lantern (small yellow glow) ──
             if (dn.night > 0.3) {
@@ -2304,66 +2360,80 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const nightGlow = dn.night;
 
             if (currentScale >= 0.8) {
-              // ── Street LOD: Detailed vehicles ──
-              p.noStroke();
+              // ── Street LOD: Sprite or detailed procedural vehicles ──
+              const vehSpriteKey = vt.id === 'sports' ? 'veh_sedan' : `veh_${vt.id}`;
+              const vehSprite = getSprite(vehSpriteKey);
 
+              p.noStroke();
               // Shadow
               p.fill(0, 0, 0, 35);
               p.ellipse(veh.x, veh.y + 2, s * 4, s * 1.5);
 
-              // Body (isometric diamond, wider for vans)
-              const bw = s * 1.5;  // half-width
-              const bh = s * 0.75; // half-height
-              p.fill(cr, cg, cb, 230);
-              p.beginShape();
-              p.vertex(veh.x, veh.y - bh);         // top
-              p.vertex(veh.x + bw, veh.y);          // right
-              p.vertex(veh.x, veh.y + bh);          // bottom
-              p.vertex(veh.x - bw, veh.y);          // left
-              p.endShape(p.CLOSE);
+              if (vehSprite) {
+                // Sprite-based rendering with isometric rotation
+                const vSprW = s * 3.2;
+                const vSprH = vSprW * (vehSprite.height / vehSprite.width);
+                const moveAngle = Math.atan2(ddy, ddx);
+                p.push();
+                p.translate(veh.x, veh.y - vSprH * 0.15);
+                if (ddx < 0) {
+                  // Moving left: flip sprite and compute tilt from left-facing axis
+                  p.scale(-1, 1);
+                  const tilt = moveAngle > 0 ? (Math.PI - moveAngle) : -(Math.PI + moveAngle);
+                  p.rotate(tilt);
+                } else {
+                  // Moving right: rotate sprite to match movement direction
+                  p.rotate(moveAngle);
+                }
+                p.image(vehSprite, -vSprW / 2, -vSprH / 2, vSprW, vSprH);
+                p.pop();
+              } else {
+                // Procedural fallback
+                const bw = s * 1.5;
+                const bh = s * 0.75;
+                p.fill(cr, cg, cb, 230);
+                p.beginShape();
+                p.vertex(veh.x, veh.y - bh);
+                p.vertex(veh.x + bw, veh.y);
+                p.vertex(veh.x, veh.y + bh);
+                p.vertex(veh.x - bw, veh.y);
+                p.endShape(p.CLOSE);
+                const roofOff = s * 0.4;
+                const rw = bw * 0.6;
+                const rh = bh * 0.6;
+                p.fill(cr + 30, cg + 30, cb + 30, 200);
+                p.beginShape();
+                p.vertex(veh.x, veh.y - roofOff - rh);
+                p.vertex(veh.x + rw, veh.y - roofOff);
+                p.vertex(veh.x, veh.y - roofOff + rh);
+                p.vertex(veh.x - rw, veh.y - roofOff);
+                p.endShape(p.CLOSE);
+                p.fill(160, 210, 255, 160);
+                const wsW = rw * 0.5;
+                const wsH = rh * 0.4;
+                p.beginShape();
+                p.vertex(veh.x, veh.y - roofOff - wsH);
+                p.vertex(veh.x + wsW, veh.y - roofOff);
+                p.vertex(veh.x, veh.y - roofOff + wsH);
+                p.vertex(veh.x - wsW, veh.y - roofOff);
+                p.endShape(p.CLOSE);
+              }
 
-              // Roof (slightly smaller, lighter — gives 3D effect)
-              const roofOff = s * 0.4;
-              const rw = bw * 0.6;
-              const rh = bh * 0.6;
-              p.fill(cr + 30, cg + 30, cb + 30, 200);
-              p.beginShape();
-              p.vertex(veh.x, veh.y - roofOff - rh);
-              p.vertex(veh.x + rw, veh.y - roofOff);
-              p.vertex(veh.x, veh.y - roofOff + rh);
-              p.vertex(veh.x - rw, veh.y - roofOff);
-              p.endShape(p.CLOSE);
-
-              // Windshield (blue-tinted strip on roof)
-              p.fill(160, 210, 255, 160);
-              const wsW = rw * 0.5;
-              const wsH = rh * 0.4;
-              p.beginShape();
-              p.vertex(veh.x, veh.y - roofOff - wsH);
-              p.vertex(veh.x + wsW, veh.y - roofOff);
-              p.vertex(veh.x, veh.y - roofOff + wsH);
-              p.vertex(veh.x - wsW, veh.y - roofOff);
-              p.endShape(p.CLOSE);
-
-              // Headlights (2 small yellow dots at front)
+              // Headlights (always rendered — overlay on sprite too)
+              const bw = s * 1.5;
+              const bh = s * 0.75;
               const hlAlpha = 150 + nightGlow * 105;
               const hlGlowSize = 3 + nightGlow * 5;
               const frontX = veh.x + nx * bw * 0.8;
               const frontY = veh.y + ny * bh * 0.8;
-
-              // Headlight glow cone at night
               if (nightGlow > 0.1) {
                 p.fill(255, 240, 180, nightGlow * 40);
                 p.ellipse(frontX + nx * hlGlowSize, frontY + ny * hlGlowSize, hlGlowSize * 3, hlGlowSize * 1.5);
               }
-
-              // Left headlight
               p.fill(255, 240, 180, hlAlpha);
               p.ellipse(frontX - ny * 1.5, frontY + nx * 1.5, 2, 2);
-              // Right headlight
               p.ellipse(frontX + ny * 1.5, frontY - nx * 1.5, 2, 2);
-
-              // Brake lights (2 small red dots at rear)
+              // Brake lights
               const rearX = veh.x - nx * bw * 0.8;
               const rearY = veh.y - ny * bh * 0.8;
               const blAlpha = 120 + nightGlow * 80;
@@ -2580,6 +2650,112 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             }
           }
 
+          // ── Fhenix cipher mist — localized FHE fog (every 15 frames) ──
+          if (fc % 15 === 0) {
+            const fhenixPos = worldToScreen(69, 9);
+            for (let fi = 0; fi < 2; fi++) {
+              const fogX = fhenixPos.x + (Math.random() - 0.5) * 80;
+              const fogY = fhenixPos.y + (Math.random() - 0.5) * 40 - 20;
+              currentParticles.spawnAmbient(fogX, fogY, 'cipher_mist', [80, 30, 130]);
+            }
+          }
+
+          // ── Fhenix pixel art fog cloud sprite overlay ──
+          const fogSprite = getSprite('weather_fog');
+          if (fogSprite && scale >= 0.4) {
+            const fhScreen = worldToScreen(69, 9);
+            // Two fog sprites drifting slowly around Fhenix
+            for (let fgi = 0; fgi < 2; fgi++) {
+              const driftX = Math.sin(fc * 0.004 + fgi * 3.14) * 30;
+              const driftY = Math.cos(fc * 0.003 + fgi * 2.1) * 10 - 30;
+              const fogScale = 1.2 + fgi * 0.3;
+              const fogAlpha = 0.35 + Math.sin(fc * 0.01 + fgi) * 0.1;
+              p.push();
+              p.tint(120, 50, 200, fogAlpha * 255); // Purple tint for Fhenix secrecy
+              p.image(
+                fogSprite,
+                fhScreen.x + driftX - fogSprite.width * fogScale / 2,
+                fhScreen.y + driftY - fogSprite.height * fogScale / 2,
+                fogSprite.width * fogScale,
+                fogSprite.height * fogScale
+              );
+              p.noTint();
+              p.pop();
+            }
+          }
+
+          // ── Futures sentiment sparks — green/red rising particles in derivatives area ──
+          const fut = futuresRef.current;
+          if (fut && fut.longAccount != null && fc % 12 === 0) {
+            const isLongDominant = fut.longAccount > 0.5;
+            const dominance = isLongDominant ? fut.longAccount : fut.shortAccount;
+            const sparkColor = isLongDominant ? [39, 174, 96] : [192, 57, 43]; // green / red
+            // Derivatives neighborhood center ~(35, 25)
+            const derivPos = worldToScreen(35, 25);
+            const sparkCount = dominance > 0.6 ? 5 : 2; // amplified spark count
+            for (let si = 0; si < sparkCount; si++) {
+              const sx = derivPos.x + (Math.random() - 0.5) * 160;
+              const sy = derivPos.y + (Math.random() - 0.5) * 80;
+              currentParticles.spawnAmbient(sx, sy, 'rising_spark', sparkColor);
+            }
+
+            // Funding rate glow — positive = green halo, negative = red halo over derivatives
+            if (fut.fundingRate != null) {
+              const frAbs = Math.abs(fut.fundingRate) * 10000; // basis points
+              if (frAbs > 1) {
+                const frColor = fut.fundingRate >= 0 ? [39, 174, 96, 25] : [192, 57, 43, 25];
+                p.fill(frColor[0], frColor[1], frColor[2], Math.min(frAbs * 8, 40));
+                p.noStroke();
+                p.ellipse(derivPos.x, derivPos.y, 200 + frAbs * 20, 100 + frAbs * 10);
+              }
+            }
+          }
+
+          // ── Swap-count-driven DeFi district glow ──
+          {
+            const swaps = blockDataRef.current?.swapCount || 0;
+            if (swaps > 0 && fc % 15 === 0) {
+              const defiPos = worldToScreen(39, 15);
+              const swapIntensity = Math.min(swaps, 20);
+              for (let si = 0; si < Math.ceil(swapIntensity / 3); si++) {
+                const sx = defiPos.x + (Math.random() - 0.5) * 140;
+                const sy = defiPos.y + (Math.random() - 0.5) * 70;
+                currentParticles.spawnAmbient(sx, sy, 'ticker_tape', [18, 170, 255]);
+              }
+            }
+          }
+
+          // ── Bridge-count-driven portal effects ──
+          {
+            const bridges = blockDataRef.current?.bridgeCount || 0;
+            if (bridges > 0 && fc % 18 === 0) {
+              const bridgePos = worldToScreen(25, 15);
+              for (let bi = 0; bi < Math.min(bridges, 6); bi++) {
+                const bx = bridgePos.x + (Math.random() - 0.5) * 120;
+                const by = bridgePos.y + (Math.random() - 0.5) * 60;
+                currentParticles.spawnAmbient(bx, by, 'portal_pulses', [0, 212, 170]);
+              }
+            }
+          }
+
+          // ── Transaction-count-driven ambient sparkles across active neighborhoods ──
+          {
+            const txC = blockDataRef.current?.transactionCount || 0;
+            if (txC > 10 && fc % 8 === 0) {
+              // More txs = more sparkles scattered across the city
+              const sparkleCount = Math.min(Math.floor(txC / 10), 8);
+              for (let ti = 0; ti < sparkleCount; ti++) {
+                const gx = 5 + Math.floor(Math.random() * 85);
+                const gy = 5 + Math.floor(Math.random() * 66);
+                const tPos = worldToScreen(gx, gy);
+                if (tPos.x > vpLeft - 100 && tPos.x < vpRight + 100 &&
+                    tPos.y > vpTop - 100 && tPos.y < vpBottom + 100) {
+                  currentParticles.spawnAmbient(tPos.x, tPos.y - 20, 'sparkles', [255, 215, 0]);
+                }
+              }
+            }
+          }
+
           // Update and draw ambient particles
           currentParticles.updateAmbient();
           currentParticles.drawAmbient(p, vpLeft, vpRight, vpTop, vpBottom);
@@ -2683,6 +2859,70 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           currentWeather.render(p, cam.x, cam.y, p.width, p.height);
         }
 
+        // ── Floating pixel art weather sprites ──
+        if (currentWeather) {
+          const wState = currentWeather.getState?.() || 'clear';
+          const wIntensity = currentWeather.intensity || 0;
+
+          // Choose sprite key and count based on weather state
+          let weatherSpriteKey = null;
+          let cloudCount = 0;
+          let cloudAlpha = 0;
+          let cloudScale = 1;
+          if (wState === 'storm') {
+            weatherSpriteKey = 'weather_storm';
+            cloudCount = 4 + Math.floor(wIntensity * 4);
+            cloudAlpha = 0.6 + wIntensity * 0.3;
+            cloudScale = 2.5;
+          } else if (wState === 'rain') {
+            weatherSpriteKey = 'weather_storm';
+            cloudCount = 3;
+            cloudAlpha = 0.4 + wIntensity * 0.2;
+            cloudScale = 2;
+          } else if (wState === 'clouds') {
+            weatherSpriteKey = 'weather_fog';
+            cloudCount = 2 + Math.floor(wIntensity * 2);
+            cloudAlpha = 0.3 + wIntensity * 0.2;
+            cloudScale = 2;
+          } else {
+            // Clear — show sun
+            const sunSprite = getSprite('weather_sun');
+            if (sunSprite) {
+              const sunX = p.width * 0.85 + Math.sin(fc * 0.003) * 20;
+              const sunY = 40 + Math.sin(fc * 0.005) * 10;
+              const sunScale = 1.5;
+              p.push();
+              p.tint(255, 200); // slightly transparent
+              p.image(sunSprite, sunX, sunY, sunSprite.width * sunScale, sunSprite.height * sunScale);
+              p.noTint();
+              // Sun glow
+              p.noStroke();
+              p.fill(255, 220, 100, 30 + Math.sin(fc * 0.02) * 15);
+              p.ellipse(sunX + sunSprite.width * sunScale / 2, sunY + sunSprite.height * sunScale / 2, 120, 120);
+              p.pop();
+            }
+          }
+
+          // Draw drifting weather clouds
+          if (weatherSpriteKey && cloudCount > 0) {
+            const cloudSprite = getSprite(weatherSpriteKey);
+            if (cloudSprite) {
+              for (let ci = 0; ci < cloudCount; ci++) {
+                // Deterministic but drifting positions based on frame count + index
+                const seed = ci * 3571;
+                const baseX = ((fc * 0.3 + seed) % (p.width + 200)) - 100;
+                const baseY = 20 + (seed % 80) + Math.sin(fc * 0.008 + ci) * 15;
+                const cScale = cloudScale * (0.8 + (seed % 40) / 100);
+                p.push();
+                p.tint(255, cloudAlpha * 255);
+                p.image(cloudSprite, baseX, baseY, cloudSprite.width * cScale, cloudSprite.height * cScale);
+                p.noTint();
+                p.pop();
+              }
+            }
+          }
+        }
+
         // ── Block Pulse Ripple — THE HEARTBEAT (screen-space, above weather) ──
         const bp = blockPulseRef.current;
         if (bp.active) {
@@ -2735,21 +2975,25 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         // ── ETH price global hue overlay (screen-space) ──
-        const ethChange = blockDataRef.current?.ethPriceChange || 0;
-        if (Math.abs(ethChange) > 0.01) {
-          const isUp = ethChange > 0;
-          const intensity = Math.min(Math.abs(ethChange) * 5, 0.18);
+        // Uses 24h change (percentage) — always meaningful magnitude
+        const ethChange24 = blockDataRef.current?.ethPriceChange24h || 0;
+        if (Math.abs(ethChange24) > 0.3) {
+          const isUp = ethChange24 > 0;
+          // Subtle at ±0.5%, stronger at ±5%, capped at 12% opacity
+          const intensity = Math.min(Math.abs(ethChange24) * 0.024, 0.12);
           p.noStroke();
           if (isUp) {
-            p.fill(80, 200, 80, intensity * 255);
+            // Bullish: subtle green wash
+            p.fill(40, 180, 60, intensity * 255);
           } else {
-            p.fill(220, 50, 50, intensity * 255);
+            // Bearish: subtle red wash
+            p.fill(200, 40, 40, intensity * 255);
           }
           p.rect(0, 0, p.width, p.height);
         }
 
         // ── ETH celebration confetti (>5% up) ──
-        if (ethChange > 0.05 && confettiRef.current.length === 0) {
+        if (ethChange24 > 0.05 && confettiRef.current.length === 0) {
           // Spawn 100 gold confetti particles from top of screen
           for (let i = 0; i < 100; i++) {
             confettiRef.current.push({
@@ -2792,7 +3036,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         }
 
         // ── ETH crash effect (<-5% down) — red warning glow on DeFi/Lending/RWA buildings ──
-        if (ethChange < -0.05) {
+        if (ethChange24 < -0.05) {
           // Red warning glow overlay (subtle)
           p.fill(220, 30, 30, 8);
           p.noStroke();

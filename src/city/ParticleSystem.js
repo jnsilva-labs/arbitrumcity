@@ -6,6 +6,10 @@ const PARTICLE_COLORS = {
   amber:  [232, 135, 26],
   blue:   [74, 144, 217],
   whale:  [255, 215, 0],
+  red:    [255, 60, 60],
+  green:  [39, 174, 96],
+  cyan:   [18, 170, 255],
+  white:  [255, 255, 255],
 };
 
 const MAX_AMBIENT = 200;
@@ -35,6 +39,62 @@ export class ParticleSystem {
     }
   }
 
+  // EXPLOSION — dramatic radial burst for whale alerts and big events
+  explosion(x, y, type = 'whale', count = 60) {
+    const col = PARTICLE_COLORS[type] || PARTICLE_COLORS.gold;
+    const col2 = PARTICLE_COLORS.white;
+
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const speed = 3 + Math.random() * 8;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed * 0.5, // isometric foreshorten
+        life: 1.0,
+        decay: 0.015 + Math.random() * 0.02,
+        size: 2 + Math.random() * 4,
+        color: i % 3 === 0 ? col2 : col,
+        isExplosion: true,
+      });
+    }
+    // Center flash ring
+    for (let i = 0; i < 12; i++) {
+      const angle = (Math.PI * 2 * i) / 12;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * 12,
+        vy: Math.sin(angle) * 6,
+        life: 0.8,
+        decay: 0.06,
+        size: 5 + Math.random() * 3,
+        color: col2,
+        isExplosion: true,
+      });
+    }
+  }
+
+  // SHOCKWAVE — expanding ring effect for block pulses
+  shockwave(x, y, color = 'cyan') {
+    const col = PARTICLE_COLORS[color] || PARTICLE_COLORS.cyan;
+    for (let i = 0; i < 24; i++) {
+      const angle = (Math.PI * 2 * i) / 24;
+      const speed = 4 + Math.random() * 2;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed * 0.5,
+        life: 0.6,
+        decay: 0.012,
+        size: 2,
+        color: col,
+      });
+    }
+  }
+
   update() {
     let i = this.particles.length;
     while (i--) {
@@ -54,8 +114,13 @@ export class ParticleSystem {
 
   draw(ctx) {
     // ctx is the p5 instance
+    ctx.noStroke();
     for (const p of this.particles) {
-      ctx.noStroke();
+      // Explosion particles get glow
+      if (p.isExplosion && p.life > 0.3) {
+        ctx.fill(p.color[0], p.color[1], p.color[2], p.life * 40);
+        ctx.ellipse(p.x, p.y, p.size * 4, p.size * 4);
+      }
       ctx.fill(p.color[0], p.color[1], p.color[2], p.life * 255);
       ctx.rect(p.x, p.y, p.size, p.size);
     }
@@ -165,6 +230,32 @@ export class ParticleSystem {
         });
         break;
 
+      case 'cipher_mist':
+        // Fhenix FHE fog — slow-expanding semi-transparent clouds
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: (Math.random() - 0.5) * 0.3,
+          vy: -0.05 - Math.random() * 0.1,
+          life: 180, maxLife: 180,
+          r, g, b,
+          radius: 5 + Math.random() * 10,
+          maxRadius: 25 + Math.random() * 20,
+        });
+        break;
+
+      case 'rising_spark':
+        // Market sentiment sparks — rise upward and fade
+        this.ambientParticles.push({
+          type, x: screenX, y: screenY,
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: -0.8 - Math.random() * 0.6,
+          life: 60, maxLife: 60,
+          r, g, b,
+          radius: 2 + Math.random() * 3,
+          maxRadius: 5,
+        });
+        break;
+
       case 'sonar_rings':
         this.ambientParticles.push({
           type, x: screenX, y: screenY,
@@ -207,10 +298,15 @@ export class ParticleSystem {
       ap.x += ap.vx;
       ap.y += ap.vy;
 
-      // Expanding rings
-      if (ap.type === 'portal_pulses' || ap.type === 'sonar_rings') {
+      // Expanding rings and mist
+      if (ap.type === 'portal_pulses' || ap.type === 'sonar_rings' || ap.type === 'cipher_mist') {
         const progress = 1 - ap.life / ap.maxLife;
-        ap.radius = progress * ap.maxRadius;
+        if (ap.type === 'cipher_mist') {
+          // Slow expansion for fog
+          ap.radius = ap.radius + (ap.maxRadius - ap.radius) * 0.01;
+        } else {
+          ap.radius = progress * ap.maxRadius;
+        }
       }
     }
   }
@@ -315,6 +411,33 @@ export class ParticleSystem {
           p.ellipse(ap.x, ap.y, ap.radius * 2, ap.radius);
           p.noStroke();
           break;
+
+        case 'rising_spark': {
+          // Market sentiment sparks — rising glowing dots
+          const sparkAlpha = frac * 0.9;
+          const sparkSize = ap.radius * (0.5 + frac * 0.5);
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, sparkAlpha * 255);
+          p.ellipse(ap.x, ap.y, sparkSize, sparkSize);
+          // Glow halo
+          p.fill(ap.r, ap.g, ap.b, sparkAlpha * 0.3 * 255);
+          p.ellipse(ap.x, ap.y, sparkSize * 3, sparkSize * 3);
+          break;
+        }
+
+        case 'cipher_mist': {
+          // Fog cloud — expanding, fading semi-transparent ellipse
+          const mistProgress = 1 - frac;
+          const mistRadius = ap.radius + mistProgress * (ap.maxRadius - ap.radius);
+          const mistAlpha = frac * 0.25; // Very transparent (max 25%)
+          p.noStroke();
+          p.fill(ap.r, ap.g, ap.b, mistAlpha * 255);
+          p.ellipse(ap.x, ap.y, mistRadius * 3, mistRadius * 1.5); // Isometric stretch
+          // Inner brighter core
+          p.fill(ap.r, ap.g, ap.b, mistAlpha * 0.6 * 255);
+          p.ellipse(ap.x, ap.y, mistRadius * 1.5, mistRadius * 0.75);
+          break;
+        }
 
         case 'data_streams': {
           // Brightness fades with life

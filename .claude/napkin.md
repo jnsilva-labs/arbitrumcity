@@ -68,7 +68,10 @@ The #1 time sink has been SIZE_TIER oscillation. Here's the full history:
 | 03-06 | user | Buildings spawning each block = unnatural | Static city, activity via pedestrians/vehicles/lights |
 | 03-06 | user | Side panels eat screen space | Floating transparent HUD, no side panels |
 | 03-07 | self | Ethereum gas thresholds for Arbitrum | Arbitrum: low <0.03, normal 0.03-0.1, high >0.1, spike >0.5 gwei |
-| 03-07 | self | ALL Dune queries 404 | Removed Dune, use Alchemy-derived fallbacks |
+| 03-07 | self | ALL Dune queries 404 | OLD query IDs replaced with 10 new ones (6797777-6797855), all working |
+| 03-08 | self | Dune column names guessed wrong | Always check actual API response columns first. Use `num(r, 'actual_col', 'fallback')` with real col first |
+| 03-08 | self | NFT collections have null `collection` field | Fall back to truncated `nft_contract_address` |
+| 03-08 | self | Stablecoin query returns per-symbol rows | Must sum across symbols for same date to get total volume |
 | 03-07 | self | Sponsor effects use fake Math.sin() | Wire to real Alchemy/CoinGecko data only |
 | 03-07 | self | Buildings placed ON road cells | Reserve roads in initCity(), auto-shift with findNearestValidCell() |
 | 03-07 | self | defi_generic/infra_generic don't exist | Use neighborhood-specific: defi_large_0, infra_medium_2 |
@@ -139,6 +142,16 @@ The #1 time sink has been SIZE_TIER oscillation. Here's the full history:
 | Alchemy | protocolTxCounts | Individual building highlight |
 | CoinGecko | ethPrice | Weather (clear→storm) |
 | CoinGecko | ethPriceChange | Crash = storm + red warnings |
+| Dune | DEX Volume (6797800) | TVL estimate, ticker, HUD DEX 24H |
+| Dune | Stablecoin (6797811) | TVL estimate, ticker, HUD STABLE |
+| Dune | NFT Volume (6797777) | Ticker, HUD events |
+| Dune | NFT Collections (6797780) | Ticker top collections |
+| Dune | NFT Traders (6797790) | Ticker whale alerts |
+| Dune | Gas Trends (6797805) | Avg gas overlay |
+| Dune | Wallet Growth (6797827) | Ticker, HUD new wallets |
+| Dune | Top Contracts (6797855) | Ticker protocol activity |
+| Dune | NFT Marketplace (6797787) | Market share data |
+| Dune | NFT Buyers/Sellers (6797783) | Buyer/seller counts |
 
 ### Key Files
 | File | Purpose | Lines |

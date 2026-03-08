@@ -811,6 +811,7 @@ export function getCityStats() {
     activeProtocols: PROTOCOL_BUILDINGS.length,
     activePedestrians: pedestrians.length,
     activeVehicles: vehicles.length,
+    activeBoats: boats.length,
     totalTvl: Object.values(liveTvlData).reduce((sum, v) => sum + (v || 0), 0),
   };
 }
@@ -1050,84 +1051,8 @@ function updatePedestrians(txCount) {
     }
   }
 
-  // Update existing pedestrians with movement pattern behaviors
-  pedestrians = pedestrians.filter(p => {
-    p.age = (p.age || 0) + 1;
-
-    // ── STATIC movement: near-zero speed, random drift, never despawn ──
-    if (p.movementType === MOVEMENT.STATIC) {
-      p.x += (Math.random() - 0.5) * 2;  // ±1px random drift
-      p.y += (Math.random() - 0.5) * 2;
-      return true; // never despawn from reaching destination
-    }
-
-    // ── DELIBERATE movement: periodic stops ──
-    if (p.movementType === MOVEMENT.DELIBERATE) {
-      if (p.deliberateStopFrames > 0) {
-        p.deliberateStopFrames--;
-        return true; // stopped, don't move
-      }
-      p.deliberateNextStop--;
-      if (p.deliberateNextStop <= 0) {
-        p.deliberateStopFrames = 30; // stop for 30 frames
-        p.deliberateNextStop = 90 + Math.floor(Math.random() * 30); // next stop in 90-120 frames
-        return true;
-      }
-    }
-
-    // ── Base movement toward current waypoint target ──
-    let effTargetX = p.targetX;
-    let effTargetY = p.targetY;
-
-    // ── ERRATIC movement: random offset to target every 30-60 frames ──
-    if (p.movementType === MOVEMENT.ERRATIC) {
-      p.erraticNextChange--;
-      if (p.erraticNextChange <= 0) {
-        p.erraticOffsetX = (Math.random() - 0.5) * 40; // ±20px
-        p.erraticOffsetY = (Math.random() - 0.5) * 40;
-        p.erraticNextChange = 30 + Math.floor(Math.random() * 30);
-      }
-      effTargetX += p.erraticOffsetX;
-      effTargetY += p.erraticOffsetY;
-    }
-
-    // ── MEANDERING movement: sinusoidal perpendicular offset ──
-    let meanderOffX = 0;
-    let meanderOffY = 0;
-    if (p.movementType === MOVEMENT.MEANDERING) {
-      const amplitude = Math.sin(p.age * 0.05) * 12;
-      // Perpendicular to movement direction
-      const dx0 = p.targetX - p.x;
-      const dy0 = p.targetY - p.y;
-      const len = Math.sqrt(dx0 * dx0 + dy0 * dy0);
-      if (len > 0.1) {
-        // Perpendicular unit vector: (-dy, dx) normalized
-        meanderOffX = (-dy0 / len) * amplitude;
-        meanderOffY = (dx0 / len) * amplitude;
-      }
-    }
-
-    const dx = effTargetX - p.x + meanderOffX;
-    const dy = effTargetY - p.y + meanderOffY;
-    const d = Math.sqrt(dx * dx + dy * dy);
-
-    if (d > 1) {
-      p.x += (dx / d) * p.speed;
-      p.y += (dy / d) * p.speed;
-      p.progress += p.speed;
-    } else {
-      // Reached current waypoint — advance to next
-      p.waypointIdx++;
-      if (p.waypointIdx >= p.waypoints.length) return false; // Arrived at destination
-      p.targetX = p.waypoints[p.waypointIdx].x;
-      p.targetY = p.waypoints[p.waypointIdx].y;
-      // Reset erratic offset on waypoint change
-      p.erraticOffsetX = 0;
-      p.erraticOffsetY = 0;
-    }
-
-    return true;
-  });
+  // Movement is handled by tickPedestrians() called every frame from the draw loop.
+  // This function only spawns; per-frame tick handles position updates.
 }
 
 // ---------------------------------------------------------------------------
@@ -1216,16 +1141,7 @@ function updateVehicles(tps) {
     });
   }
 
-  // Update vehicles
-  vehicles = vehicles.filter(v => {
-    const dx = v.targetX - v.x;
-    const dy = v.targetY - v.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 2) return false;
-    v.x += (dx / d) * v.speed;
-    v.y += (dy / d) * v.speed;
-    return true;
-  });
+  // Movement is handled by tickVehicles() called every frame from the draw loop.
 }
 
 // ---------------------------------------------------------------------------
@@ -1306,36 +1222,7 @@ function updateBoats(bridgeTxCount) {
     boats.push(spawnBoat(true));
   }
 
-  // Update sailing boats — move toward target, remove when arrived
-  boats = boats.filter(b => {
-    if (b.idle) {
-      // Idle boats bob gently but don't move
-      // Convert back to sailing if we have few active boats and some time has passed
-      if (activeCount < 3 && Date.now() - b.spawnTime > 8000 && Math.random() < 0.01) {
-        b.idle = false;
-        const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
-        const travelDist = 600 + Math.random() * 400;
-        b.targetX = b.x + Math.cos(dest.angle) * travelDist * 0.7;
-        b.targetY = b.y + Math.sin(dest.angle) * travelDist * 0.35;
-        b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
-        b.chain = dest.chain;
-        const dx = b.targetX - b.x;
-        const dy = b.targetY - b.y;
-        b.heading = Math.atan2(dy, dx);
-      }
-      return true;
-    }
-
-    // Move toward target
-    const dx = b.targetX - b.x;
-    const dy = b.targetY - b.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 5) return false; // Arrived at destination, remove
-
-    b.x += (dx / d) * b.speed;
-    b.y += (dy / d) * b.speed;
-    return true;
-  });
+  // Movement is handled by tickBoats() called every frame from the draw loop.
 }
 
 // ---------------------------------------------------------------------------
@@ -2256,6 +2143,16 @@ function initCity() {
   for (let i = 0; i < 80; i++) {
     updatePedestrians(100);
   }
+
+  // Seed initial vehicles — city streets should have traffic from the start
+  for (let i = 0; i < 20; i++) {
+    updateVehicles(50);
+  }
+
+  // Seed initial boats — harbor should have some activity
+  for (let i = 0; i < 5; i++) {
+    updateBoats(10);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2372,6 +2269,139 @@ export function reset() {
   cityStats.totalProtocols = 0;
   cityStats.neighborhoodStats = {};
   initCity();
+}
+
+// ---------------------------------------------------------------------------
+// Per-frame tick — moves pedestrians, vehicles, boats WITHOUT spawning new ones.
+// Call this every frame from the draw loop for smooth animation.
+// processBlock() handles spawning on each new block.
+// ---------------------------------------------------------------------------
+function tickPedestrians() {
+  pedestrians = pedestrians.filter(p => {
+    p.age = (p.age || 0) + 1;
+
+    // Walk frame animation (advance every ~8 frames)
+    if (p.age % 8 === 0) p.walkFrame = ((p.walkFrame || 0) + 1) % 6;
+
+    // ── STATIC movement: near-zero speed, random drift, never despawn ──
+    if (p.movementType === MOVEMENT.STATIC) {
+      p.x += (Math.random() - 0.5) * 2;
+      p.y += (Math.random() - 0.5) * 2;
+      return true;
+    }
+
+    // ── DELIBERATE movement: periodic stops ──
+    if (p.movementType === MOVEMENT.DELIBERATE) {
+      if (p.deliberateStopFrames > 0) {
+        p.deliberateStopFrames--;
+        return true;
+      }
+      p.deliberateNextStop--;
+      if (p.deliberateNextStop <= 0) {
+        p.deliberateStopFrames = 30;
+        p.deliberateNextStop = 90 + Math.floor(Math.random() * 30);
+        return true;
+      }
+    }
+
+    // ── Base movement toward current waypoint target ──
+    let effTargetX = p.targetX;
+    let effTargetY = p.targetY;
+
+    // ── ERRATIC movement: random offset every 30-60 frames ──
+    if (p.movementType === MOVEMENT.ERRATIC) {
+      p.erraticNextChange--;
+      if (p.erraticNextChange <= 0) {
+        p.erraticOffsetX = (Math.random() - 0.5) * 40;
+        p.erraticOffsetY = (Math.random() - 0.5) * 40;
+        p.erraticNextChange = 30 + Math.floor(Math.random() * 30);
+      }
+      effTargetX += p.erraticOffsetX;
+      effTargetY += p.erraticOffsetY;
+    }
+
+    // ── MEANDERING movement: sinusoidal perpendicular offset ──
+    let meanderOffX = 0;
+    let meanderOffY = 0;
+    if (p.movementType === MOVEMENT.MEANDERING) {
+      const amplitude = Math.sin(p.age * 0.05) * 12;
+      const dx0 = p.targetX - p.x;
+      const dy0 = p.targetY - p.y;
+      const len = Math.sqrt(dx0 * dx0 + dy0 * dy0);
+      if (len > 0.1) {
+        meanderOffX = (-dy0 / len) * amplitude;
+        meanderOffY = (dx0 / len) * amplitude;
+      }
+    }
+
+    const dx = effTargetX - p.x + meanderOffX;
+    const dy = effTargetY - p.y + meanderOffY;
+    const d = Math.sqrt(dx * dx + dy * dy);
+
+    if (d > 1) {
+      p.x += (dx / d) * p.speed;
+      p.y += (dy / d) * p.speed;
+      p.progress += p.speed;
+    } else {
+      p.waypointIdx++;
+      if (p.waypointIdx >= p.waypoints.length) return false;
+      p.targetX = p.waypoints[p.waypointIdx].x;
+      p.targetY = p.waypoints[p.waypointIdx].y;
+      p.erraticOffsetX = 0;
+      p.erraticOffsetY = 0;
+    }
+
+    return true;
+  });
+}
+
+function tickVehicles() {
+  vehicles = vehicles.filter(v => {
+    const dx = v.targetX - v.x;
+    const dy = v.targetY - v.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 2) return false;
+    v.x += (dx / d) * v.speed;
+    v.y += (dy / d) * v.speed;
+    return true;
+  });
+}
+
+function tickBoats() {
+  boats = boats.filter(b => {
+    if (b.idle) {
+      // Idle boats may decide to start sailing
+      const activeCount = boats.filter(bb => !bb.idle).length;
+      if (activeCount < 3 && Date.now() - b.spawnTime > 8000 && Math.random() < 0.001) {
+        b.idle = false;
+        const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
+        const travelDist = 600 + Math.random() * 400;
+        b.targetX = b.x + Math.cos(dest.angle) * travelDist * 0.7;
+        b.targetY = b.y + Math.sin(dest.angle) * travelDist * 0.35;
+        b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
+        b.chain = dest.chain;
+        b.heading = Math.atan2(b.targetY - b.y, b.targetX - b.x);
+      }
+      return true;
+    }
+    const dx = b.targetX - b.x;
+    const dy = b.targetY - b.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 5) return false;
+    b.x += (dx / d) * b.speed;
+    b.y += (dy / d) * b.speed;
+    return true;
+  });
+}
+
+export function tickDynamicLayer() {
+  tickPedestrians();
+  tickVehicles();
+  tickBoats();
+
+  // Update stats
+  cityStats.activePedestrians = pedestrians.length;
+  cityStats.activeVehicles = vehicles.length;
 }
 
 // Initialize on module load

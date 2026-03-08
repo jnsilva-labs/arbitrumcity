@@ -17,11 +17,12 @@ const STATE_SEVERITY = {
   [WEATHER_STATES.STORM]: 3,
 };
 
-// Gas thresholds (gwei) for weather transitions
+// Gas thresholds (gwei) — LOWERED for Arbitrum's ultra-low gas environment
+// Arbitrum typical: 0.01-0.1 gwei. These thresholds make weather actually trigger.
 const GAS_THRESHOLDS = {
-  CLOUDS: 0.05,  // Arbitrum gas is very low, adjust accordingly
-  RAIN: 0.1,
-  STORM: 0.5,
+  CLOUDS: 0.015, // Even slight gas activity = clouds forming
+  RAIN: 0.04,    // Moderate gas = rain
+  STORM: 0.15,   // High gas for Arbitrum = storm
 };
 
 class WeatherSystem {
@@ -58,32 +59,35 @@ class WeatherSystem {
   // PRIMARY weather driver — ETH price movement
   // priceChange is fractional: 0.03 = up 3%, -0.05 = down 5%
   updateEthPrice(priceChange) {
-    if (priceChange > 0.05) {
-      // Strong bull — clear skies, sunshine
+    if (priceChange > 0.02) {
+      // Bull — clear skies, sunshine
       this._ethBaseState = WEATHER_STATES.CLEAR;
       this._ethBaseIntensity = 0;
       this._ethBaseWindSpeed = 0.1;
       this._ethCrashStorm = false;
-    } else if (priceChange > 0.01) {
+    } else if (priceChange > 0.005) {
       // Mild bull — clear
       this._ethBaseState = WEATHER_STATES.CLEAR;
       this._ethBaseIntensity = 0;
       this._ethBaseWindSpeed = 0.1;
       this._ethCrashStorm = false;
-    } else if (priceChange > -0.01) {
-      // Neutral — keep current state, don't override
-      this._ethCrashStorm = false;
-    } else if (priceChange > -0.05) {
-      // Mild bear — cloudy
+    } else if (priceChange > -0.005) {
+      // Neutral — light clouds (small neutral band)
       this._ethBaseState = WEATHER_STATES.CLOUDS;
-      this._ethBaseIntensity = 0.4;
-      this._ethBaseWindSpeed = 0.5;
+      this._ethBaseIntensity = 0.15;
+      this._ethBaseWindSpeed = 0.3;
+      this._ethCrashStorm = false;
+    } else if (priceChange > -0.02) {
+      // Mild bear — cloudy with light rain
+      this._ethBaseState = WEATHER_STATES.RAIN;
+      this._ethBaseIntensity = 0.35;
+      this._ethBaseWindSpeed = 0.8;
       this._ethCrashStorm = false;
     } else {
-      // Crash — storm forced
+      // Bear/crash — storm
       this._ethBaseState = WEATHER_STATES.STORM;
-      this._ethBaseIntensity = 0.8;
-      this._ethBaseWindSpeed = 3;
+      this._ethBaseIntensity = 0.7 + Math.min(0.3, Math.abs(priceChange) * 6);
+      this._ethBaseWindSpeed = 2 + Math.min(3, Math.abs(priceChange) * 60);
       this._ethCrashStorm = true;
     }
 
@@ -174,16 +178,17 @@ class WeatherSystem {
       }
     }
 
-    // Spawn rain
+    // Spawn rain — AMPLIFIED for dramatic visual impact
     if (this.state === WEATHER_STATES.RAIN || this.state === WEATHER_STATES.STORM) {
-      const spawnCount = this.state === WEATHER_STATES.STORM ? 8 : 3;
+      const spawnCount = this.state === WEATHER_STATES.STORM ? 30 : 14;
+      const maxDrops = this.state === WEATHER_STATES.STORM ? 1200 : 700;
       for (let i = 0; i < spawnCount; i++) {
-        if (this.raindrops.length < 400) {
+        if (this.raindrops.length < maxDrops) {
           this.raindrops.push({
             x: Math.random() * (canvasWidth + 200) - 100,
             y: -10 - Math.random() * 50,
-            speed: 6 + Math.random() * 4,
-            length: 8 + Math.random() * 12,
+            speed: 8 + Math.random() * 6,
+            length: 10 + Math.random() * 16,
             wind: this.windSpeed,
           });
         }
@@ -202,19 +207,46 @@ class WeatherSystem {
       }
     }
 
-    // Lightning
+    // Lightning — FREQUENT and DRAMATIC
     if (this.state === WEATHER_STATES.STORM) {
       this.lightning.timer--;
-      if (this.lightning.timer <= 0 && Math.random() < 0.008) {
+      if (this.lightning.timer <= 0 && Math.random() < 0.04) {
         this.lightning.active = true;
-        this.lightning.alpha = 0.6 + Math.random() * 0.4;
-        this.lightning.timer = 60 + Math.random() * 180; // frames between strikes
+        this.lightning.alpha = 0.8 + Math.random() * 0.2;
+        this.lightning.timer = 15 + Math.random() * 50; // rapid strikes
         this.lightning.x = Math.random() * canvasWidth;
         this.lightning.y = 0;
         this.lightning.segments = this._generateBolt(canvasHeight);
+        // Fork lightning — 30% chance of a second bolt
+        if (Math.random() < 0.3) {
+          this.lightning.fork = {
+            x: this.lightning.x + (Math.random() - 0.5) * 200,
+            segments: this._generateBolt(canvasHeight * 0.7),
+          };
+        } else {
+          this.lightning.fork = null;
+        }
       }
       if (this.lightning.active) {
-        this.lightning.alpha *= 0.85;
+        this.lightning.alpha *= 0.82;
+        if (this.lightning.alpha < 0.02) {
+          this.lightning.active = false;
+        }
+      }
+    } else if (this.state === WEATHER_STATES.RAIN) {
+      // Lightning in rain too — more often than before
+      this.lightning.timer--;
+      if (this.lightning.timer <= 0 && Math.random() < 0.008) {
+        this.lightning.active = true;
+        this.lightning.alpha = 0.5 + Math.random() * 0.3;
+        this.lightning.timer = 60 + Math.random() * 180;
+        this.lightning.x = Math.random() * canvasWidth;
+        this.lightning.y = 0;
+        this.lightning.segments = this._generateBolt(canvasHeight);
+        this.lightning.fork = null;
+      }
+      if (this.lightning.active) {
+        this.lightning.alpha *= 0.88;
         if (this.lightning.alpha < 0.02) {
           this.lightning.active = false;
         }
@@ -271,16 +303,16 @@ class WeatherSystem {
       }
     }
 
-    // Lightning flash (screen overlay)
+    // Lightning flash (AMPLIFIED screen overlay)
     if (this.lightning.active) {
-      // Screen flash
+      // BIG screen flash — dramatic white flash
       p.noStroke();
-      p.fill(200, 210, 255, this.lightning.alpha * 80);
+      p.fill(220, 230, 255, this.lightning.alpha * 120);
       p.rect(0, 0, canvasWidth, canvasHeight);
 
-      // Lightning bolt
-      p.stroke(200, 220, 255, this.lightning.alpha * 255);
-      p.strokeWeight(2);
+      // Main lightning bolt — thicker
+      p.stroke(220, 235, 255, this.lightning.alpha * 255);
+      p.strokeWeight(3);
       for (const seg of this.lightning.segments) {
         p.line(
           this.lightning.x + seg.x1,
@@ -289,9 +321,9 @@ class WeatherSystem {
           seg.y2
         );
       }
-      // Glow layer
-      p.stroke(150, 180, 255, this.lightning.alpha * 100);
-      p.strokeWeight(5);
+      // Bright core
+      p.stroke(255, 255, 255, this.lightning.alpha * 200);
+      p.strokeWeight(1.5);
       for (const seg of this.lightning.segments) {
         p.line(
           this.lightning.x + seg.x1,
@@ -299,6 +331,40 @@ class WeatherSystem {
           this.lightning.x + seg.x2,
           seg.y2
         );
+      }
+      // Wide glow layer
+      p.stroke(100, 140, 255, this.lightning.alpha * 60);
+      p.strokeWeight(8);
+      for (const seg of this.lightning.segments) {
+        p.line(
+          this.lightning.x + seg.x1,
+          seg.y1,
+          this.lightning.x + seg.x2,
+          seg.y2
+        );
+      }
+      // Fork lightning (if present)
+      if (this.lightning.fork) {
+        p.stroke(200, 220, 255, this.lightning.alpha * 200);
+        p.strokeWeight(2);
+        for (const seg of this.lightning.fork.segments) {
+          p.line(
+            this.lightning.fork.x + seg.x1,
+            seg.y1,
+            this.lightning.fork.x + seg.x2,
+            seg.y2
+          );
+        }
+        p.stroke(100, 140, 255, this.lightning.alpha * 50);
+        p.strokeWeight(6);
+        for (const seg of this.lightning.fork.segments) {
+          p.line(
+            this.lightning.fork.x + seg.x1,
+            seg.y1,
+            this.lightning.fork.x + seg.x2,
+            seg.y2
+          );
+        }
       }
     }
 

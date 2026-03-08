@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useMintNFT } from '../hooks/useMintNFT';
 
 function generateSnapshotId(blockNumber) {
   const hex = (blockNumber || 0).toString(16).toUpperCase().slice(-4);
@@ -16,8 +17,35 @@ function generateHash(blockNumber) {
   return hash;
 }
 
-export default function SnapshotModal({ blockData, cityStats, onClose, onDownload }) {
+export default function SnapshotModal({ blockData, cityStats, onClose, onDownload, canvasRef }) {
   const [copied, setCopied] = useState(false);
+  const { mint, mintState, error: mintError, txHash, reset, isConnected } = useMintNFT(canvasRef);
+
+  const handleMint = () => {
+    mint(blockData, cityStats);
+  };
+
+  const getMintButton = () => {
+    if (!isConnected) {
+      return { label: '\u25C6 CONNECT WALLET', disabled: true, borderColor: 'var(--text-dim)', color: 'var(--text-dim)', onClick: null };
+    }
+    switch (mintState) {
+      case 'uploading':
+        return { label: '\u25C6 UPLOADING...', disabled: true, borderColor: 'var(--arb-blue)', color: 'var(--arb-blue)', onClick: null };
+      case 'minting':
+        return { label: '\u25C6 MINTING...', disabled: true, borderColor: 'var(--arb-blue)', color: 'var(--arb-blue)', onClick: null };
+      case 'confirming':
+        return { label: '\u25C6 CONFIRMING...', disabled: true, borderColor: 'var(--arb-blue)', color: 'var(--arb-blue)', onClick: null };
+      case 'success':
+        return { label: '\u2713 MINTED!', disabled: false, borderColor: 'var(--arb-green)', color: 'var(--arb-green)', onClick: () => window.open(`https://arbiscan.io/tx/${txHash}`, '_blank') };
+      case 'error':
+        return { label: '\u25C6 RETRY', disabled: false, borderColor: '#FF4466', color: '#FF4466', onClick: handleMint };
+      default:
+        return { label: '\u25C6 MINT NFT', disabled: false, borderColor: 'var(--arb-blue)', color: 'var(--arb-blue)', onClick: handleMint };
+    }
+  };
+
+  const btn = getMintButton();
 
   const snapshotId = generateSnapshotId(blockData?.blockNumber);
   const hash = generateHash(blockData?.blockNumber);
@@ -290,20 +318,21 @@ export default function SnapshotModal({ blockData, cityStats, onClose, onDownloa
 
           {/* ── Action buttons ── */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-            {/* Mint button (disabled) */}
+            {/* Mint button — dynamic based on state */}
             <button
-              disabled
-              className="font-pixel cursor-not-allowed"
+              onClick={btn.onClick}
+              disabled={btn.disabled}
+              className={`font-pixel ${btn.disabled ? 'cursor-not-allowed' : 'cursor-pointer transition-all hover:brightness-125'}`}
               style={{
                 fontSize: 7,
                 padding: '10px 8px',
                 background: 'transparent',
-                border: '1px solid var(--text-dim)',
-                color: 'var(--text-dim)',
+                border: `1px solid ${btn.borderColor}`,
+                color: btn.color,
+                textShadow: btn.disabled ? 'none' : `0 0 4px ${btn.color}44`,
               }}
-              title="On-chain minting via OpenZeppelin — coming post-hackathon"
             >
-              {'\u25C6'} MINT NFT
+              {btn.label}
             </button>
 
             {/* Download button */}
@@ -338,6 +367,21 @@ export default function SnapshotModal({ blockData, cityStats, onClose, onDownloa
               CLOSE
             </button>
           </div>
+
+          {mintState === 'error' && mintError && (
+            <div
+              className="font-mono"
+              style={{
+                fontSize: 9,
+                color: '#FF4466',
+                padding: '6px 10px',
+                border: '1px solid rgba(255, 68, 102, 0.3)',
+                background: 'rgba(255, 68, 102, 0.05)',
+              }}
+            >
+              {mintError}
+            </div>
+          )}
         </div>
       </div>
     </div>

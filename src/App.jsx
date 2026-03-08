@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, Component } from 'react';
 import { useAlchemy } from './hooks/useAlchemy';
-// useDune removed — all Dune queries return 404. Data now derived from Alchemy.
+import { useDune } from './hooks/useDune';
+import useBinanceFutures from './hooks/useBinanceFutures';
 import {
   processBlock, getBuildings, getCityStats, damageRandomBuilding,
   worldToScreen, BUILDING_HEIGHTS, pulseProtocol, DEFAULT_TVL,
@@ -11,11 +12,16 @@ import { ParticleSystem } from './city/ParticleSystem';
 import { WeatherSystem } from './city/WeatherSystem';
 import { generateMockBlock } from './utils/mockData';
 import CityCanvas from './components/CityCanvas';
+import WalletButton from './components/WalletButton';
 // import DataPanel from './components/DataPanel';
 // import StatsPanel from './components/StatsPanel';
 import SnapshotModal from './components/SnapshotModal';
 import TickerTape from './components/TickerTape';
 import CityNav from './components/CityNav';
+import HUDTopLeft from './components/HUDTopLeft';
+import HUDTopRight from './components/HUDTopRight';
+import HUDBottomLeft from './components/HUDBottomLeft';
+import HUDBottomRight from './components/HUDBottomRight';
 
 class NavErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { hasError: false, error: null }; }
@@ -27,7 +33,8 @@ class NavErrorBoundary extends Component {
 export default function App() {
   // Data hooks
   const { blockData: liveBlockData, recentTxs: liveRecentTxs, isLive } = useAlchemy();
-  // Dune removed — data derived from Alchemy block data
+  const dune = useDune();
+  const futures = useBinanceFutures();
 
   // State
   const [blockData, setBlockData] = useState(null);
@@ -38,8 +45,11 @@ export default function App() {
   const [showSnapshot, setShowSnapshot] = useState(false);
   const [captureFlash, setCaptureFlash] = useState(false);
   const [useMock, setUseMock] = useState(!isLive);
+  const [blockHistory, setBlockHistory] = useState([]);
 
-  // mockDuneData removed — Dune no longer used
+  // Dune-derived aggregate metrics (updates every 5 min, supplements real-time Alchemy)
+  const duneTvl = dune.totalDexVolume24h + dune.totalStablecoinVolume24h; // proxy TVL from volume
+  const duneNewWallets = dune.newWallets24h;
 
   // Hovered building for tooltip
   const [hoveredBuilding, setHoveredBuilding] = useState(null);
@@ -54,10 +64,10 @@ export default function App() {
   const mockIntervalRef = useRef(null);
   const blockTimesRef = useRef([]);
 
-  // Derived stats from Alchemy block data (replaces Dune)
+  // Derived stats — Dune provides daily aggregates, Alchemy provides real-time
   const activeProtocolCount = blockData?.activeProtocolCount || 0;
-  const volumeUsd = blockData?.volumeUsd || 0;
-  const tvlEstimate = blockData?.tvlEstimate || 0;
+  const volumeUsd = dune.totalDexVolume24h || blockData?.volumeUsd || 0;
+  const tvlEstimate = duneTvl || blockData?.tvlEstimate || 0;
 
   // Protocol activity from latest block
   const protocolActivity = blockData?.protocolTxCounts || {};
@@ -93,7 +103,8 @@ export default function App() {
           if (building) {
             const pos = worldToScreen(building.gridX, building.gridY);
             const bh = BUILDING_HEIGHTS[building.type] || 80;
-            particlesRef.current.spawn(pos.x, pos.y - bh, 'gold', 30);
+            // EXPLOSION burst instead of simple spawn
+            particlesRef.current.explosion(pos.x, pos.y - bh, 'gold', 40);
           }
           break;
         case 'LIQUIDATION': {
@@ -101,22 +112,28 @@ export default function App() {
           if (damaged) {
             const pos = worldToScreen(damaged.gridX, damaged.gridY);
             const bh = BUILDING_HEIGHTS[damaged.type] || 80;
-            particlesRef.current.spawn(pos.x, pos.y - bh, 'violet', 40);
+            // BIG explosion for liquidation — dramatic
+            particlesRef.current.explosion(pos.x, pos.y - bh, 'red', 80);
+            particlesRef.current.shockwave(pos.x, pos.y - bh / 2, 'amber');
           }
+          setGlobalFlash(1.5);
+          setTimeout(() => setGlobalFlash(0.8), 200);
+          setTimeout(() => setGlobalFlash(0), 600);
           break;
         }
         case 'WHALE_ALERT': {
-          // Massive golden particle burst at city center
+          // MASSIVE explosion at city center
           const centerPos = worldToScreen(25, 20);
-          particlesRef.current.spawn(centerPos.x, centerPos.y - 60, 'whale', 120);
-          // Also spawn at building if one was just placed
+          particlesRef.current.explosion(centerPos.x, centerPos.y - 60, 'whale', 100);
+          particlesRef.current.shockwave(centerPos.x, centerPos.y - 30, 'gold');
+          // Also explode at building
           if (building) {
             const bPos = worldToScreen(building.gridX, building.gridY);
             const bbh = BUILDING_HEIGHTS[building.type] || 80;
-            particlesRef.current.spawn(bPos.x, bPos.y - bbh, 'whale', 60);
+            particlesRef.current.explosion(bPos.x, bPos.y - bbh, 'whale', 60);
           }
           // Golden screen flash
-          setGlobalFlash(2); // value > 1 signals whale flash (gold)
+          setGlobalFlash(2);
           setTimeout(() => setGlobalFlash(1.5), 300);
           setTimeout(() => setGlobalFlash(0), 800);
           break;
@@ -125,12 +142,45 @@ export default function App() {
           setGlobalFlash(1);
           setTimeout(() => setGlobalFlash(0.5), 200);
           setTimeout(() => setGlobalFlash(0), 500);
+          // Orange shockwave at a random spot
+          {
+            const gPos = worldToScreen(
+              Math.floor(Math.random() * 50) + 20,
+              Math.floor(Math.random() * 40) + 15
+            );
+            particlesRef.current.shockwave(gPos.x, gPos.y, 'amber');
+          }
+          break;
+        case 'SWAP_SURGE':
+          // Blue particle burst in DeFi district
+          {
+            const sPos = worldToScreen(39, 15);
+            particlesRef.current.spawn(sPos.x, sPos.y - 40, 'cyan', 40);
+          }
+          break;
+        case 'BRIDGE_ACTIVE':
+          // Teal particles at bridge district
+          {
+            const brPos = worldToScreen(25, 15);
+            particlesRef.current.spawn(brPos.x, brPos.y - 30, 'blue', 30);
+          }
+          break;
+        case 'PROTOCOL':
+          // Green shimmer for protocol activity
+          if (building) {
+            const pPos = worldToScreen(building.gridX, building.gridY);
+            particlesRef.current.spawn(pPos.x, pPos.y - 40, 'green', 20);
+          }
           break;
       }
     }
 
     // Update state
     setBlockData(newBlockData);
+    setBlockHistory(prev => [...prev.slice(-9), {
+      tx: newBlockData.transactionCount || 0,
+      gas: newBlockData.gasPrice || 0,
+    }]);
     setRecentTxs(prev => [...newTxs, ...prev].slice(0, 20));
     setCityStats(getCityStats());
     buildingsRef.current = [...getBuildings()];
@@ -183,6 +233,38 @@ export default function App() {
     };
   }, [useMock, handleNewBlock]);
 
+
+  // Generate events from Dune data (updates every 5min when Dune refreshes)
+  useEffect(() => {
+    if (dune.loading || !dune.lastUpdate) return;
+    const duneEvents = [];
+
+    if (dune.totalDexVolume24h > 0) {
+      const v = dune.totalDexVolume24h >= 1e9
+        ? (dune.totalDexVolume24h / 1e9).toFixed(1) + 'B'
+        : (dune.totalDexVolume24h / 1e6).toFixed(0) + 'M';
+      duneEvents.push({ type: 'SWAP_SURGE', message: `DEX 24h: $${v}`, timestamp: Date.now() });
+    }
+    if (dune.totalNftVolume24h > 0) {
+      const v = dune.totalNftVolume24h >= 1e6
+        ? (dune.totalNftVolume24h / 1e6).toFixed(1) + 'M'
+        : Math.round(dune.totalNftVolume24h).toLocaleString();
+      duneEvents.push({ type: 'LARGE_TX', message: `NFT 24h: $${v}`, timestamp: Date.now() });
+    }
+    if (dune.newWallets24h > 0) {
+      duneEvents.push({ type: 'MILESTONE', message: `${dune.newWallets24h.toLocaleString()} new wallets`, timestamp: Date.now() });
+    }
+    if (dune.nftTopCollections?.length > 0) {
+      const top = dune.nftTopCollections[0];
+      if (top.collection) {
+        duneEvents.push({ type: 'LARGE_TX', message: `Top NFT: ${top.collection}`, timestamp: Date.now() });
+      }
+    }
+
+    if (duneEvents.length > 0) {
+      setEvents(prev => [...duneEvents, ...prev].slice(0, 8));
+    }
+  }, [dune.lastUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toggle mock/live with 'M' key
   useEffect(() => {
@@ -239,184 +321,86 @@ export default function App() {
         blockData={blockData}
         cityStats={cityStats}
         onHoverBuilding={handleHoverBuilding}
+        futures={futures}
       />
 
       {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
-      {/* <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary> */}
+      <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary>
 
-      {/* ── Floating HUD (transparent, over the city) ── */}
-      <header
-        className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-5"
-        style={{
-          height: 52,
-          background: 'linear-gradient(to bottom, rgba(13,26,45,0.92), rgba(13,26,45,0.4), rgba(13,26,45,0))',
-          pointerEvents: 'none',
-        }}
-      >
-        {/* Left flank: ETH price + gas */}
-        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto', minWidth: 140 }}>
-          {blockData?.ethPrice > 0 ? (
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-[10px]" style={{ color: 'var(--text-dim)' }}>ETH</span>
-              <span className="font-mono text-[12px] font-bold" style={{
-                color: '#2BC672',
-                textShadow: '0 0 8px rgba(43,198,114,0.3)',
-              }}>
-                ${blockData.ethPrice.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-              {blockData.ethPriceChange24h !== 0 && (
-                <span className="font-mono text-[9px]" style={{
-                  color: blockData.ethPriceChange24h > 0 ? '#2BC672' : '#FF4466',
-                }}>
-                  {blockData.ethPriceChange24h > 0 ? '+' : ''}{blockData.ethPriceChange24h.toFixed(1)}%
-                </span>
-              )}
-            </div>
-          ) : (
-            <span className="font-mono text-[10px]" style={{ color: 'var(--text-dim)' }}>ETH ---</span>
-          )}
-          <span className="font-mono text-[9px]" style={{ color: 'var(--text-dim)' }}>
-            {blockData?.gasPrice ? `\u26FD ${blockData.gasPrice.toFixed(2)}` : ''}
-          </span>
+      {/* ── ARBITRUM CITY Title Bar ── */}
+      <div style={{
+        position: 'fixed', top: 0, left: 0, right: 0, height: 72,
+        backgroundColor: '#0f1e35', borderBottom: '1px solid #2a4a6a',
+        zIndex: 110, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: '0 24px', pointerEvents: 'none',
+      }}>
+        {/* Left: Title */}
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, pointerEvents: 'auto' }}>
+          <span style={{
+            fontFamily: "'Press Start 2P', monospace", fontSize: 26,
+            color: '#C9A84C', letterSpacing: '0.12em',
+            textShadow: '0 0 20px rgba(201,168,76,0.4), 0 0 40px rgba(201,168,76,0.2)',
+          }}>ARBITRUM CITY</span>
+          <span style={{
+            fontFamily: "'Share Tech Mono', monospace", fontSize: 11,
+            color: 'rgba(255,255,255,0.35)',
+          }}>A LIVING BLOCKCHAIN</span>
         </div>
-
-        {/* Center: ARBITRUM CITY branding */}
-        <div className="flex flex-col items-center justify-center" style={{ pointerEvents: 'auto' }}>
-          <div className="flex items-center gap-2">
-            <span
-              className="font-pixel text-[18px] font-bold tracking-wider whitespace-nowrap"
-              style={{
-                background: 'linear-gradient(to right, #12AAFF, #9B59B6)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                textShadow: 'none',
-                filter: 'drop-shadow(0 0 12px rgba(18,170,255,0.4))',
-              }}
-            >
-              ARBITRUM CITY
-            </span>
-            {useMock && (
-              <span className="font-pixel text-[7px] px-2 py-0.5" style={{
-                color: 'var(--amber)',
-                border: '1px solid var(--amber)',
-                opacity: 0.7,
-              }}>
-                DEMO
-              </span>
-            )}
-          </div>
-          <div className="text-[8px] tracking-widest font-mono" style={{ color: 'rgba(255,255,255,0.35)', marginTop: 1 }}>
-            A LIVING BLOCKCHAIN
-          </div>
-        </div>
-
-        {/* Right flank: Block # + live indicator */}
-        <div className="flex items-center gap-3" style={{ pointerEvents: 'auto', minWidth: 140, justifyContent: 'flex-end' }}>
-          <span className="font-pixel text-[11px]" style={{
-            color: 'var(--text-bright)',
-            textShadow: '0 0 6px rgba(255,255,255,0.15)',
-          }}>
-            Block #{blockData?.blockNumber || '---'}
-          </span>
-          <span className="flex items-center gap-1">
-            <span
-              className="live-pulse inline-block"
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: isLive && !useMock ? '#27AE60' : 'var(--amber)',
-              }}
-            />
-            <span className="font-pixel text-[7px]" style={{
-              color: isLive && !useMock ? '#27AE60' : 'var(--amber)',
-            }}>
+        {/* Right: SNAP + Wallet + LIVE */}
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', pointerEvents: 'auto' }}>
+          <button
+            onClick={() => window.open('/pitch-deck/index.html', '_blank')}
+            className="font-pixel cursor-pointer transition-all hover:brightness-125"
+            style={{
+              fontSize: 10, padding: '8px 16px',
+              background: 'transparent', border: '1px solid #C9A84C',
+              color: '#C9A84C', textShadow: '0 0 4px rgba(201,168,76,0.3)',
+            }}
+          >PITCH</button>
+          <button
+            onClick={handleSnapshot}
+            className="font-pixel cursor-pointer transition-all hover:brightness-125"
+            style={{
+              fontSize: 10, padding: '8px 16px',
+              background: 'transparent', border: '1px solid #E8871A',
+              color: '#E8871A', textShadow: '0 0 4px rgba(232,135,26,0.3)',
+            }}
+          >SNAP</button>
+          <WalletButton />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 8 }}>
+            <span className="live-pulse" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: isLive && !useMock ? '#27AE60' : '#E8871A' }} />
+            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 10, color: isLive && !useMock ? '#27AE60' : '#E8871A' }}>
               {isLive && !useMock ? 'LIVE' : 'DEMO'}
             </span>
-          </span>
-        </div>
-      </header>
-
-      {/* ── Floating Chain Stats (left edge) ── */}
-      {blockData && (
-        <div
-          className="absolute left-3 z-10 font-mono"
-          style={{
-            top: 56,
-            pointerEvents: 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 5,
-          }}
-        >
-          {/* TPS */}
-          <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
-            <span style={{ color: 'var(--text-dim)' }}>TXs</span>
-            <span style={{ color: '#12AAFF' }}>
-              {blockData.transactionCount || 0}
-            </span>
           </div>
-
-          {/* Active Protocols */}
-          {activeProtocolCount > 0 && (
-            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
-              <span style={{ color: 'var(--text-dim)' }}>Protocols</span>
-              <span style={{ color: '#E57310' }}>
-                {activeProtocolCount}
-              </span>
-            </div>
-          )}
-
-          {/* Volume */}
-          {volumeUsd > 0 && (
-            <div className="flex items-center gap-1.5" style={{ fontSize: 9 }}>
-              <span style={{ color: 'var(--text-dim)' }}>Vol</span>
-              <span style={{ color: '#FFD700' }}>
-                ${volumeUsd >= 1000000
-                  ? (volumeUsd / 1000000).toFixed(1) + 'M'
-                  : volumeUsd >= 1000
-                    ? (volumeUsd / 1000).toFixed(0) + 'K'
-                    : volumeUsd.toFixed(0)
-                }
-              </span>
-            </div>
-          )}
-
-          {/* Swaps / Bridges */}
-          {(blockData.swapCount > 0 || blockData.bridgeCount > 0) && (
-            <div className="flex items-center gap-2" style={{ fontSize: 8 }}>
-              {blockData.swapCount > 0 && (
-                <span style={{ color: '#12AAFF' }}>
-                  {blockData.swapCount} swaps
-                </span>
-              )}
-              {blockData.bridgeCount > 0 && (
-                <span style={{ color: '#00D4AA' }}>
-                  {blockData.bridgeCount} bridges
-                </span>
-              )}
-            </div>
-          )}
         </div>
-      )}
+      </div>
+
+      {/* ── NEWHERO HUD Panels ── */}
+      <HUDTopLeft ethPrice={blockData?.ethPrice} gas={blockData?.gasPrice} blockNum={blockData?.blockNumber} ethChange={blockData?.ethPriceChange24h} />
+      <HUDTopRight txCount={blockData?.transactionCount} history={blockHistory} residents={cityStats.activePedestrians} vehicles={cityStats.activeVehicles} />
+      <HUDBottomLeft ethPriceChange={blockData?.ethPriceChange} tvl={tvlEstimate} weather={weatherRef.current}
+        dexVolume24h={dune.totalDexVolume24h} stablecoinVolume24h={dune.totalStablecoinVolume24h} newWallets24h={dune.newWallets24h}
+        futures={futures} />
+      <HUDBottomRight events={events} />
 
       {/* ── Ticker Tape (scrolling event feed) ── */}
       <TickerTape
         events={events}
         blockData={blockData}
         protocolActivity={protocolActivity}
+        duneData={dune}
+        futures={futures}
       />
 
-      {/* ── Bottom sponsor bar (floating, transparent) ── */}
-      <div
-        className="absolute bottom-0 left-0 right-0 z-10 flex items-center justify-center gap-6 px-4"
-        style={{
-          height: 34,
-          background: 'linear-gradient(to top, rgba(13,26,45,0.92), rgba(13,26,45,0.5), rgba(13,26,45,0))',
-          pointerEvents: 'none',
-        }}
-      >
-        <span className="font-mono text-[8px]" style={{ color: 'var(--text-dim)', opacity: 0.7 }}>Powered by</span>
+      {/* ── Bottom Sponsor Bar — BIGGER ── */}
+      <div style={{
+        position: 'fixed', bottom: 0, left: 0, right: 0, height: 44,
+        backgroundColor: '#0f1e35', borderTop: '1px solid #2a4a6a',
+        zIndex: 110, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 24,
+        pointerEvents: 'none',
+      }}>
+        <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 8, color: '#8A9BB5' }}>POWERED BY</span>
         {[
           { name: 'ALCHEMY', color: '#12AAFF' },
           { name: 'DUNE', color: '#FF8C32' },
@@ -425,17 +409,11 @@ export default function App() {
           { name: 'ROBINHOOD', color: '#00C850' },
           { name: 'FHENIX', color: '#9400D3' },
         ].map(s => (
-          <span
-            key={s.name}
-            className="font-pixel text-[9px] tracking-wide"
-            style={{
-              color: s.color,
-              opacity: 0.95,
-              textShadow: `0 0 8px ${s.color}66, 0 1px 2px rgba(0,0,0,0.8)`,
-            }}
-          >
-            {s.name}
-          </span>
+          <span key={s.name} style={{
+            fontFamily: "'Press Start 2P', monospace", fontSize: 11,
+            color: s.color, letterSpacing: '0.05em',
+            textShadow: `0 0 10px ${s.color}66, 0 1px 3px rgba(0,0,0,0.8)`,
+          }}>{s.name}</span>
         ))}
       </div>
 
@@ -537,6 +515,7 @@ export default function App() {
           cityStats={cityStats}
           onClose={() => setShowSnapshot(false)}
           onDownload={handleDownload}
+          canvasRef={canvasRef}
         />
       )}
     </div>
