@@ -189,6 +189,8 @@ let _tokenPricesCache = { prices: {}, lastFetch: 0 };
 
 async function fetchEthPrice() {
   if (Date.now() - _ethPriceCache.lastFetch < 60000) return _ethPriceCache;
+  let gotEthPrice = false;
+  // Primary: CoinGecko (ETH + all ecosystem tokens)
   try {
     const res = await fetch(
       `https://api.coingecko.com/api/v3/simple/price?ids=${TOKEN_IDS}&vs_currencies=usd&include_24hr_change=true`
@@ -196,23 +198,71 @@ async function fetchEthPrice() {
     if (res.ok) {
       const data = await res.json();
       const newPrice = data?.ethereum?.usd || 0;
-      _ethPriceCache = {
-        prevPrice: _ethPriceCache.price || newPrice,
-        price: newPrice,
-        change24h: data?.ethereum?.usd_24h_change || 0,
-        lastFetch: Date.now(),
-      };
-      // Build token prices map: { ARB: { price, change24h }, GMX: { ... }, ... }
+      if (newPrice > 0) {
+        _ethPriceCache = {
+          prevPrice: _ethPriceCache.price || newPrice,
+          price: newPrice,
+          change24h: data?.ethereum?.usd_24h_change || 0,
+          lastFetch: Date.now(),
+        };
+        gotEthPrice = true;
+      }
+      // Build token prices map
       const tp = {};
       for (const [cgId, sym] of Object.entries(TOKEN_MAP)) {
         if (data?.[cgId]) {
           tp[sym] = { price: data[cgId].usd || 0, change24h: data[cgId].usd_24h_change || 0 };
         }
       }
-      _tokenPricesCache = { prices: tp, lastFetch: Date.now() };
+      if (Object.keys(tp).length > 0) {
+        _tokenPricesCache = { prices: tp, lastFetch: Date.now() };
+      }
     }
   } catch (e) {
-    // Silent fail — keep cached price
+    console.warn('[Price] CoinGecko failed, trying fallback...');
+  }
+  // Fallback: Binance (ETH only, no key required)
+  if (!gotEthPrice) {
+    try {
+      const res = await fetch('https://api.binance.com/api/v3/ticker/24hr?symbol=ETHUSDT');
+      if (res.ok) {
+        const data = await res.json();
+        const newPrice = parseFloat(data.lastPrice) || 0;
+        if (newPrice > 0) {
+          _ethPriceCache = {
+            prevPrice: _ethPriceCache.price || newPrice,
+            price: newPrice,
+            change24h: parseFloat(data.priceChangePercent) || 0,
+            lastFetch: Date.now(),
+          };
+          gotEthPrice = true;
+          console.info('[Price] Using Binance fallback for ETH');
+        }
+      }
+    } catch (e2) {
+      // Both failed — keep cached price
+    }
+  }
+  // Last resort: CryptoCompare (ETH only, no 24h change)
+  if (!gotEthPrice) {
+    try {
+      const res = await fetch('https://min-api.cryptocompare.com/data/price?fsym=ETH&tsyms=USD');
+      if (res.ok) {
+        const data = await res.json();
+        const newPrice = data?.USD || 0;
+        if (newPrice > 0) {
+          _ethPriceCache = {
+            prevPrice: _ethPriceCache.price || newPrice,
+            price: newPrice,
+            change24h: _ethPriceCache.change24h || 0, // keep last known
+            lastFetch: Date.now(),
+          };
+          console.info('[Price] Using CryptoCompare fallback for ETH');
+        }
+      }
+    } catch (e3) {
+      // All three failed — keep cached price
+    }
   }
   return _ethPriceCache;
 }
