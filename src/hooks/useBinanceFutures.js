@@ -21,9 +21,9 @@ export default function useBinanceFutures() {
       try {
         // Fetch all three endpoints in parallel
         const [lsRes, fundRes, topRes] = await Promise.all([
-          fetch('/api/binance/futures/data/globalLongShortAccountRatio?symbol=ETHUSDT&period=1h&limit=1'),
-          fetch('/api/binance/fapi/v1/fundingRate?symbol=ETHUSDT&limit=1'),
-          fetch('/api/binance/futures/data/topLongShortAccountRatio?symbol=ETHUSDT&period=1h&limit=1'),
+          fetch('https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=ETHUSDT&period=1h&limit=1'),
+          fetch('https://fapi.binance.com/fapi/v1/fundingRate?symbol=ETHUSDT&limit=1'),
+          fetch('https://fapi.binance.com/futures/data/topLongShortAccountRatio?symbol=ETHUSDT&period=1h&limit=1'),
         ]);
 
         const lsData = await lsRes.json();

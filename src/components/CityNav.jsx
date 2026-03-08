@@ -8,6 +8,7 @@ export default memo(function CityNav({ canvasRef }) {
   }, []);
 
   // Fly to neighborhood center
+  // No requestAnimationFrame needed — CityCanvas.mousePressed now guards on event.target
   const flyToNeighborhood = useCallback((hood) => {
     if (!canvasRef.current) return;
     const b = hood.bounds;
@@ -15,23 +16,14 @@ export default memo(function CityNav({ canvasRef }) {
     const cy = (b.y1 + b.y2) / 2;
     const hoodCenter = worldToScreen(cx, cy);
     const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
-    // Use requestAnimationFrame to ensure flyTo runs after any p5 mousePressed cancellation
-    requestAnimationFrame(() => {
-      if (canvasRef.current) {
-        canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
-      }
-    });
+    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
   }, [canvasRef]);
 
   // Reset to full city view
   const resetView = useCallback(() => {
     if (!canvasRef.current) return;
     const fitScale = canvasRef.current.getFitScale ? canvasRef.current.getFitScale() : 0.35;
-    requestAnimationFrame(() => {
-      if (canvasRef.current) {
-        canvasRef.current.flyTo(0, 0, fitScale, 500);
-      }
-    });
+    canvasRef.current.flyTo(0, 0, fitScale, 500);
   }, [canvasRef]);
 
   // Keyboard shortcuts (arrow keys to pan, +/- to zoom, Home to fit)
@@ -72,7 +64,7 @@ export default memo(function CityNav({ canvasRef }) {
 
   return (
     <div className="fixed left-1/2 flex justify-center pointer-events-none"
-      style={{ bottom: 82, transform: 'translateX(-50%)', zIndex: 105 }}>
+      style={{ bottom: 'clamp(60px, 7vw, 82px)', transform: 'translateX(-50%)', zIndex: 105 }}>
       <div className="flex gap-1 px-2 py-1.5 pointer-events-auto items-center flex-wrap justify-center
                       bg-black/70 backdrop-blur-md rounded-2xl border border-white/15"
            style={{ maxWidth: 'calc(100vw - 40px)' }}

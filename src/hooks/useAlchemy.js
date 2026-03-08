@@ -201,6 +201,8 @@ async function fetchEthPrice() {
   return _ethPriceCache;
 }
 
+export { fetchEthPrice };
+
 export function useAlchemy() {
   const [blockData, setBlockData] = useState(null);
   const [recentTxs, setRecentTxs] = useState([]);

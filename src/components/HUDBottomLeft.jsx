@@ -31,12 +31,12 @@ export default memo(function HUDBottomLeft({ ethPriceChange, tvl, weather, dexVo
     : '#8A9BB5';
 
   return (
-    <HUDPanel style={{ bottom: 82, left: 12 }}>
+    <HUDPanel style={{ bottom: 'clamp(60px, 7vw, 82px)', left: 'clamp(8px, 1vw, 12px)' }}>
       {/* Market Sentiment — REAL Binance Long/Short */}
       <div style={{ marginBottom: 14 }}>
-        <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 11, color: '#8A9BB5', letterSpacing: '0.1em', marginBottom: 5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.85vw, 11px)', color: '#8A9BB5', letterSpacing: '0.1em', marginBottom: 5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>{hasRealData ? 'ETH LONG/SHORT' : 'MARKET SENTIMENT'}</span>
-          {hasRealData && <span style={{ fontSize: 9, color: '#12AAFF', opacity: 0.7 }}>BINANCE</span>}
+          {hasRealData && <span style={{ fontSize: 'clamp(7px, 0.7vw, 9px)', color: '#12AAFF', opacity: 0.7 }}>BINANCE</span>}
         </div>
         <div style={{ display: 'flex', height: 10, borderRadius: 3, overflow: 'hidden', gap: 1 }}>
           <div style={{
@@ -53,10 +53,10 @@ export default memo(function HUDBottomLeft({ ethPriceChange, tvl, weather, dexVo
           }} />
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
-          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 10, color: '#27AE60' }}>
+          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.8vw, 10px)', color: '#27AE60' }}>
             LONG {longPct}%
           </span>
-          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 10, color: '#C0392B' }}>
+          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.8vw, 10px)', color: '#C0392B' }}>
             SHORT {shortPct}%
           </span>
         </div>
@@ -65,24 +65,24 @@ export default memo(function HUDBottomLeft({ ethPriceChange, tvl, weather, dexVo
       {/* Funding Rate + TVL + Weather */}
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <div>
-          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 10, color: '#8A9BB5', marginBottom: 3 }}>
+          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.8vw, 10px)', color: '#8A9BB5', marginBottom: 3 }}>
             {fundingDisplay ? 'FUNDING' : 'EST. TVL'}
           </div>
           {fundingDisplay ? (
-            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 12, color: fundingColor }}>
+            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(9px, 0.9vw, 12px)', color: fundingColor }}>
               {fundingDisplay}
             </span>
           ) : (
-            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 14, color: '#C9A84C' }}>
+            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(10px, 1.1vw, 14px)', color: '#C9A84C' }}>
               {tvlDisplay}
             </span>
           )}
         </div>
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 10, color: '#8A9BB5', marginBottom: 3 }}>
+          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.8vw, 10px)', color: '#8A9BB5', marginBottom: 3 }}>
             WEATHER
           </div>
-          <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 13, color: '#FFFFFF' }}>
+          <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(10px, 1vw, 13px)', color: '#FFFFFF' }}>
             {weatherIcon} {weatherLabel}
           </span>
         </div>
@@ -91,8 +91,8 @@ export default memo(function HUDBottomLeft({ ethPriceChange, tvl, weather, dexVo
       {/* TVL row (if we showed funding above) */}
       {fundingDisplay && (
         <div style={{ marginTop: 8 }}>
-          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 9, color: '#8A9BB5', marginBottom: 2 }}>EST. TVL</div>
-          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 12, color: '#C9A84C' }}>{tvlDisplay}</span>
+          <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(7px, 0.7vw, 9px)', color: '#8A9BB5', marginBottom: 2 }}>EST. TVL</div>
+          <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(9px, 0.9vw, 12px)', color: '#C9A84C' }}>{tvlDisplay}</span>
         </div>
       )}
 
@@ -101,20 +101,20 @@ export default memo(function HUDBottomLeft({ ethPriceChange, tvl, weather, dexVo
         <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(138,155,181,0.15)' }}>
           {dexVolume24h > 0 && (
             <div>
-              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 9, color: '#8A9BB5', marginBottom: 2 }}>DEX 24H</div>
-              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 12, color: '#12AAFF' }}>{fmtUsd(dexVolume24h)}</span>
+              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(7px, 0.7vw, 9px)', color: '#8A9BB5', marginBottom: 2 }}>DEX 24H</div>
+              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(9px, 0.9vw, 12px)', color: '#12AAFF' }}>{fmtUsd(dexVolume24h)}</span>
             </div>
           )}
           {stablecoinVolume24h > 0 && (
             <div>
-              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 9, color: '#8A9BB5', marginBottom: 2 }}>STABLE</div>
-              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 12, color: '#00D4AA' }}>{fmtUsd(stablecoinVolume24h)}</span>
+              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(7px, 0.7vw, 9px)', color: '#8A9BB5', marginBottom: 2 }}>STABLE</div>
+              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(9px, 0.9vw, 12px)', color: '#00D4AA' }}>{fmtUsd(stablecoinVolume24h)}</span>
             </div>
           )}
           {newWallets24h > 0 && (
             <div style={{ textAlign: 'right' }}>
-              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 9, color: '#8A9BB5', marginBottom: 2 }}>NEW WALLETS</div>
-              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 12, color: '#9400D3' }}>{newWallets24h.toLocaleString()}</span>
+              <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(7px, 0.7vw, 9px)', color: '#8A9BB5', marginBottom: 2 }}>NEW WALLETS</div>
+              <span style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(9px, 0.9vw, 12px)', color: '#9400D3' }}>{newWallets24h.toLocaleString()}</span>
             </div>
           )}
         </div>

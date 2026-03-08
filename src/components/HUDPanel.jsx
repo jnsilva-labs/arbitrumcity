@@ -5,9 +5,9 @@ export default memo(function HUDPanel({ children, style }) {
     <div style={{
       position: 'fixed',
       zIndex: 100,
-      width: 400,
-      maxWidth: 400,
-      padding: '16px 18px',
+      width: 'clamp(240px, 26vw, 400px)',
+      maxWidth: 'calc(100vw - 24px)',
+      padding: 'clamp(10px, 1.2vw, 16px) clamp(10px, 1.3vw, 18px)',
       backgroundColor: 'rgba(8,11,20,0.82)',
       border: '1px solid rgba(201,168,76,0.25)',
       backdropFilter: 'blur(10px)',

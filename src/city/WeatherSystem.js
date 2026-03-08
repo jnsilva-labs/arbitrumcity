@@ -166,8 +166,10 @@ class WeatherSystem {
   // Tick — call every frame
   update(canvasWidth, canvasHeight) {
     // Smooth transitions
-    this.intensity += (this.targetIntensity - this.intensity) * 0.02;
-    this.windSpeed += (this.targetWindSpeed - this.windSpeed) * 0.02;
+    // Slower transitions — weather persists for 10-15 seconds minimum
+    const fadeSpeed = this.targetIntensity < this.intensity ? 0.004 : 0.015; // fade out slower than fade in
+    this.intensity += (this.targetIntensity - this.intensity) * fadeSpeed;
+    this.windSpeed += (this.targetWindSpeed - this.windSpeed) * fadeSpeed;
 
     // Update clouds
     for (const cloud of this.clouds) {
@@ -275,7 +277,7 @@ class WeatherSystem {
 
   // Render weather effects — called from CityCanvas
   render(p, camX, camY, canvasWidth, canvasHeight) {
-    if (this.intensity < 0.01 && !this.lightning.active) return;
+    if (this.intensity < 0.002 && !this.lightning.active) return;
 
     p.push();
     // Reset transform so weather is screen-space

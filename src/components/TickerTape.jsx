@@ -295,7 +295,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
     <div
       className="absolute left-0 right-0 z-10"
       style={{
-        bottom: 34, // Above the sponsor bar
+        bottom: 'clamp(24px, 3.5vw, 34px)', // Above the sponsor bar
         height: 44,
         background: 'linear-gradient(to right, rgba(6,12,24,0.97), rgba(10,20,40,0.93), rgba(6,12,24,0.97))',
         borderTop: '2px solid rgba(18,170,255,0.3)',
@@ -314,7 +314,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
       }}>
         <span style={{
           fontFamily: "'Press Start 2P', monospace",
-          fontSize: 10,
+          fontSize: 'clamp(8px, 0.8vw, 10px)',
           color: '#C0392B',
           letterSpacing: '0.15em',
           display: 'flex', alignItems: 'center', gap: 6,
@@ -356,11 +356,11 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
                 flexShrink: 0,
               }}
             >
-              <span style={{ fontSize: 16 }}>{style.icon}</span>
+              <span style={{ fontSize: 'clamp(12px, 1.2vw, 16px)' }}>{style.icon}</span>
               <span style={{
                 color: style.color,
                 fontFamily: "'Press Start 2P', monospace",
-                fontSize: 11,
+                fontSize: 'clamp(8px, 0.85vw, 11px)',
                 letterSpacing: '0.08em',
                 opacity: 0.85,
               }}>
@@ -369,7 +369,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
               <span style={{
                 color: textColor,
                 opacity: 0.95,
-                fontSize: 14,
+                fontSize: 'clamp(10px, 1.1vw, 14px)',
                 fontFamily: "'Share Tech Mono', monospace",
                 letterSpacing: '0.02em',
               }}>
@@ -377,7 +377,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
               </span>
               <span style={{
                 color: 'rgba(18,170,255,0.3)',
-                fontSize: 14,
+                fontSize: 'clamp(10px, 1.1vw, 14px)',
                 padding: '0 10px',
                 fontWeight: 'bold',
               }}>

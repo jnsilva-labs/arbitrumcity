@@ -20,14 +20,14 @@ export default memo(function HUDBottomRight({ events }) {
   const displayEvents = (events || []).slice(0, 5);
 
   return (
-    <HUDPanel style={{ bottom: 82, right: 12 }}>
+    <HUDPanel style={{ bottom: 'clamp(60px, 7vw, 82px)', right: 'clamp(8px, 1vw, 12px)' }}>
       {/* Live Events */}
-      <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 11, color: '#8A9BB5', letterSpacing: '0.1em', marginBottom: 8 }}>
+      <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.85vw, 11px)', color: '#8A9BB5', letterSpacing: '0.1em', marginBottom: 8 }}>
         LIVE EVENTS
       </div>
 
       {displayEvents.length === 0 ? (
-        <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 11, color: '#4A5568', fontStyle: 'italic' }}>
+        <div style={{ fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.85vw, 11px)', color: '#4A5568', fontStyle: 'italic' }}>
           Waiting for events...
         </div>
       ) : (
@@ -44,7 +44,7 @@ export default memo(function HUDBottomRight({ events }) {
                 flexShrink: 0,
               }} />
               <span style={{
-                fontFamily: "'Share Tech Mono', monospace", fontSize: 11,
+                fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.85vw, 11px)',
                 color: EVENT_COLORS[evt.type] || EVENT_COLORS.DEFAULT,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>

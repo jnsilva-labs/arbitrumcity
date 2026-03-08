@@ -1317,7 +1317,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const scaleRef = useRef(0.35); // Will be overridden by computed fit scale in setup
   const fitScaleRef = useRef(0.35); // Computed ideal scale to show full city
   const dragRef = useRef({
-    active: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0,
+    active: false, potential: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0,
   });
   // Camera animation target for smooth flyTo transitions
   const cameraTargetRef = useRef(null);
@@ -1377,7 +1377,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
     getCam: () => camRef.current,
     getScale: () => scaleRef.current,
     setCam: (x, y) => { camRef.current = { x, y }; },
-    setScale: (s) => { scaleRef.current = Math.max(0.2, Math.min(3.0, s)); },
+    setScale: (s) => { scaleRef.current = Math.max(0.15, Math.min(8.0, s)); },
     flyTo: (worldX, worldY, targetScale, durationMs = 600) => {
       cameraTargetRef.current = {
         fromX: camRef.current.x, fromY: camRef.current.y,
@@ -2827,29 +2827,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         p.pop(); // End camera transform
 
-        // ── Global flash (gas spike = amber, whale alert = gold) ──
-        if (currentFlash && currentFlash > 0) {
-          if (currentFlash > 1) {
-            // Whale alert — golden flash
-            const whaleAlpha = (currentFlash - 1) * 80;
-            p.fill(255, 215, 0, whaleAlpha);
-            p.noStroke();
-            p.rect(0, 0, p.width, p.height);
-            // Whale banner at top
-            const bannerH = 32;
-            p.fill(0, 0, 0, 180);
-            p.rect(0, 0, p.width, bannerH);
-            p.fill(255, 215, 0, 255);
-            p.textAlign(p.CENTER, p.CENTER);
-            p.textFont('monospace');
-            p.textSize(12);
-            p.text('\u{1F40B}  WHALE ALERT  \u{1F40B}', p.width / 2, bannerH / 2);
-          } else {
-            // Gas spike — amber flash
-            p.fill(229, 115, 16, currentFlash * 50);
-            p.noStroke();
-            p.rect(0, 0, p.width, p.height);
-          }
+        // ── Global flash — gas spike only (whale alert is now subtle particles) ──
+        if (currentFlash && currentFlash > 0 && currentFlash <= 1) {
+          p.fill(229, 115, 16, currentFlash * 50);
+          p.noStroke();
+          p.rect(0, 0, p.width, p.height);
         }
 
         // ── Weather effects (screen-space) ──
@@ -3058,61 +3040,104 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
       };
 
       // ── Camera drag controls ──
-      p.mousePressed = () => {
-        if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) return;
+      // p5 v2 registers pointerdown on window — so clicks on UI overlays (nav bar,
+      // HUD buttons) also fire mousePressed. Guard: only handle canvas clicks.
+      p.mousePressed = (event) => {
+        if (event && event.target && event.target.tagName !== 'CANVAS') return;
+        // Prepare for potential drag — don't activate until mouseDragged
         dragRef.current = {
-          active: true,
+          active: false,
+          potential: true,
           startX: p.mouseX,
           startY: p.mouseY,
           startCamX: camRef.current.x,
           startCamY: camRef.current.y,
         };
-        // Cancel any active camera animation when user drags
-        cameraTargetRef.current = null;
+        // DON'T cancel cameraTargetRef here — only cancel on actual drag
         // Pause auto-tour on user interaction (resume after 10s idle)
         if (autoTourRef.current.active) {
           autoTourRef.current.paused = true;
-          autoTourRef.current.lastSwitch = Date.now() + 10000; // resume after 10s
+          autoTourRef.current.lastSwitch = Date.now() + 10000;
           setTimeout(() => { if (autoTourRef.current.active) autoTourRef.current.paused = false; }, 10000);
         }
         if (containerRef.current) containerRef.current.style.cursor = 'grabbing';
       };
 
       p.mouseDragged = () => {
-        if (!dragRef.current.active) return;
+        if (!dragRef.current.potential) return;
+        // Activate drag on first movement and cancel any flyTo animation
+        if (!dragRef.current.active) {
+          dragRef.current.active = true;
+          cameraTargetRef.current = null;
+        }
         camRef.current.x = dragRef.current.startCamX + (p.mouseX - dragRef.current.startX);
         camRef.current.y = dragRef.current.startCamY + (p.mouseY - dragRef.current.startY);
       };
 
-      p.mouseReleased = () => {
-        dragRef.current.active = false;
+      p.mouseReleased = (event) => {
+        // Always reset drag state fully (even if released outside canvas)
+        dragRef.current = { active: false, potential: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0 };
         if (containerRef.current) containerRef.current.style.cursor = 'grab';
       };
 
       // ── Zoom controls (mouse wheel) ──
+      // Allow zoom anywhere over the canvas area — don't block on HUD overlays.
+      // Only skip if mouse is fully outside canvas bounds.
       p.mouseWheel = (event) => {
-        // Only zoom when mouse is over canvas
-        if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) return;
+        // Use canvas bounding rect for reliable position check
+        // (p.mouseX can be wrong when wheel event targets HUD overlays)
+        const canvas = containerRef.current?.querySelector('canvas');
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const clientX = event.clientX ?? event.x ?? 0;
+        const clientY = event.clientY ?? event.y ?? 0;
+        if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
+
+        // Compute mouse position relative to canvas
+        const mouseX = clientX - rect.left;
+        const mouseY = clientY - rect.top;
 
         const oldScale = scaleRef.current;
-        const zoomSpeed = 0.001;
-        const delta = -event.delta * zoomSpeed;
-        const newScale = Math.max(0.2, Math.min(3.0, oldScale + delta * oldScale));
+        if (!isFinite(oldScale) || oldScale <= 0) { scaleRef.current = fitScaleRef.current; return false; }
+
+        // Cancel any flyTo animation when user zooms
+        cameraTargetRef.current = null;
+
+        // event.delta === event.deltaY in p5 v2; clamp to prevent trackpad extremes
+        const rawDelta = event.delta || event.deltaY || 0;
+        const clampedDelta = Math.max(-200, Math.min(200, rawDelta));
+        const zoomSpeed = 0.003;
+        const delta = -clampedDelta * zoomSpeed;
+        const newScale = Math.max(0.15, Math.min(8.0, oldScale + delta * oldScale));
+
+        // NaN/Infinity guard
+        if (!isFinite(newScale)) return false;
 
         // Zoom toward mouse position (keeps point under cursor stable)
-        const mx = p.mouseX - p.width / 2 - camRef.current.x;
-        const my = p.mouseY - p.height / 2 - camRef.current.y;
+        const mx = mouseX - p.width / 2 - camRef.current.x;
+        const my = mouseY - p.height / 2 - camRef.current.y;
         const factor = 1 - newScale / oldScale;
         camRef.current.x += mx * factor;
         camRef.current.y += my * factor;
+
+        // Camera position sanity clamp (prevent drift to extreme values)
+        const maxCam = 10000;
+        camRef.current.x = Math.max(-maxCam, Math.min(maxCam, camRef.current.x));
+        camRef.current.y = Math.max(-maxCam, Math.min(maxCam, camRef.current.y));
+        if (!isFinite(camRef.current.x)) camRef.current.x = 0;
+        if (!isFinite(camRef.current.y)) camRef.current.y = 0;
 
         scaleRef.current = newScale;
         return false; // Prevent page scroll
       };
 
       // ── Hover detection for building tooltips ──
-      p.mouseMoved = () => {
+      // Uses visual bounding box hit detection (not grid footprint) so hovering
+      // anywhere on a sprite — from base to top — correctly identifies it.
+      p.mouseMoved = (event) => {
         if (dragRef.current.active) return;
+        // Skip hover detection when mouse is over UI overlays
+        if (event && event.target && event.target.tagName !== 'CANVAS') return;
         if (p.mouseX < 0 || p.mouseX > p.width || p.mouseY < 0 || p.mouseY > p.height) {
           if (hoveredGridRef.current.gx !== -1) {
             hoveredGridRef.current = { gx: -1, gy: -1 };
@@ -3129,28 +3154,54 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const worldX = (p.mouseX - p.width / 2 - cam.x) / scale + gridCenter.x;
         const worldY = (p.mouseY - p.height / 2 - cam.y) / scale + gridCenter.y;
 
-        // World -> grid coordinates (invert isometric projection)
-        const gx = Math.floor(worldX / (TILE_W / 2) / 2 + worldY / (TILE_H / 2) / 2);
-        const gy = Math.floor(worldY / (TILE_H / 2) / 2 - worldX / (TILE_W / 2) / 2);
-
-        // Only update if grid cell changed
-        if (gx === hoveredGridRef.current.gx && gy === hoveredGridRef.current.gy) return;
-        hoveredGridRef.current = { gx, gy };
-
-        // Find protocol building at this grid cell (supports multi-cell footprints)
+        // Find building under cursor using visual bounding box (not grid footprint).
+        // Iterate front-to-back so the visually frontmost building wins.
         const currentBuildings = buildingsRef.current;
         if (!currentBuildings) return;
 
-        const building = currentBuildings.find(b => {
-          if (!b.protocol || !b.permanent) return false;
-          const tier = SIZE_TIERS[b.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const [fw, fh] = tier.gridFootprint;
-          return gx >= b.gridX && gx < b.gridX + fw &&
-                 gy >= b.gridY && gy < b.gridY + fh;
+        // Sort front-to-back: higher (gridX+gridY) = closer to camera = check first
+        const sortedFTB = [...currentBuildings].sort((a, b) => {
+          const da = a.gridX + a.gridY;
+          const db = b.gridX + b.gridY;
+          return da !== db ? db - da : b.gridX - a.gridX;
         });
 
+        let hit = null;
+        for (const b of sortedFTB) {
+          if (!b.protocol || !b.permanent) continue;
+
+          const sprite = getSprite(b.sprite);
+          const td = SIZE_TIERS[b.sizeTier || 'medium'] || SIZE_TIERS.medium;
+          const pos = worldToScreen(b.gridX, b.gridY);
+
+          let bx1, by1, bx2, by2;
+          if (sprite) {
+            const sw = sprite.width * td.spriteScale;
+            const sh = sprite.height * td.spriteScale;
+            // Matches rendering: bg.image(sprite, pos.x - sw/2, pos.y + TILE_H/2 - sh, sw, sh)
+            bx1 = pos.x - sw / 2;
+            by1 = pos.y + TILE_H / 2 - sh;
+            bx2 = pos.x + sw / 2;
+            by2 = pos.y + TILE_H / 2;
+          } else {
+            // Procedural fallback — approximate with grid footprint
+            const [fw, fh] = td.gridFootprint;
+            const halfW = Math.floor(fw / 2);
+            const halfH = Math.floor(fh / 2);
+            bx1 = pos.x - halfW * TILE_W;
+            by1 = pos.y - 200; // rough building height
+            bx2 = pos.x + halfW * TILE_W;
+            by2 = pos.y + TILE_H / 2;
+          }
+
+          if (worldX >= bx1 && worldX <= bx2 && worldY >= by1 && worldY <= by2) {
+            hit = b;
+            break; // front-to-back: first hit is the correct one
+          }
+        }
+
         if (onHoverBuildingRef.current) {
-          onHoverBuildingRef.current(building || null, p.mouseX, p.mouseY);
+          onHoverBuildingRef.current(hit, p.mouseX, p.mouseY);
         }
       };
 
