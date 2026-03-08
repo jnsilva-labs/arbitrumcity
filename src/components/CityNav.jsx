@@ -2,6 +2,11 @@ import { useEffect, useCallback, memo } from 'react';
 import { NEIGHBORHOODS, worldToScreen, GRID_COLS, GRID_ROWS } from '../city/CityEngine.js';
 
 export default memo(function CityNav({ canvasRef }) {
+  // Stop event from reaching p5 canvas underneath
+  const stopP5 = useCallback((e) => {
+    e.stopPropagation();
+  }, []);
+
   // Fly to neighborhood center
   const flyToNeighborhood = useCallback((hood) => {
     if (!canvasRef.current) return;
@@ -10,14 +15,23 @@ export default memo(function CityNav({ canvasRef }) {
     const cy = (b.y1 + b.y2) / 2;
     const hoodCenter = worldToScreen(cx, cy);
     const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
-    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
+    // Use requestAnimationFrame to ensure flyTo runs after any p5 mousePressed cancellation
+    requestAnimationFrame(() => {
+      if (canvasRef.current) {
+        canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
+      }
+    });
   }, [canvasRef]);
 
   // Reset to full city view
   const resetView = useCallback(() => {
     if (!canvasRef.current) return;
     const fitScale = canvasRef.current.getFitScale ? canvasRef.current.getFitScale() : 0.35;
-    canvasRef.current.flyTo(0, 0, fitScale, 500);
+    requestAnimationFrame(() => {
+      if (canvasRef.current) {
+        canvasRef.current.flyTo(0, 0, fitScale, 500);
+      }
+    });
   }, [canvasRef]);
 
   // Keyboard shortcuts (arrow keys to pan, +/- to zoom, Home to fit)
@@ -61,7 +75,8 @@ export default memo(function CityNav({ canvasRef }) {
       style={{ bottom: 82, transform: 'translateX(-50%)', zIndex: 105 }}>
       <div className="flex gap-1 px-2 py-1.5 pointer-events-auto items-center flex-wrap justify-center
                       bg-black/70 backdrop-blur-md rounded-2xl border border-white/15"
-           style={{ maxWidth: 'calc(100vw - 40px)' }}>
+           style={{ maxWidth: 'calc(100vw - 40px)' }}
+           onMouseDown={stopP5} onPointerDown={stopP5}>
         {/* Reset / Fit button */}
         <button
           onClick={resetView}
