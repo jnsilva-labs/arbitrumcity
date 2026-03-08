@@ -400,9 +400,9 @@ function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul, neighborhoodId, bu
 }
 
 // ── Sponsor-Specific Visual Effects ─────────────────────────────────
-function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
-  // LOD gating: skip expensive sponsor effects when zoomed out
-  if (zoomScale < 0.4) return;
+function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale, blockData) {
+  // Sponsor effects always visible — they're the main attraction
+  // Scale detail level with zoom: full effects at 0.3+, simplified below
   const protocol = building.protocol;
   const cx = pos.x;
   const cy = pos.y;
@@ -455,7 +455,7 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
 
     // ── API call counter display ──
     const counterY = cy - h * 0.8;
-    const txCount = blockDataRef.current?.transactionCount || 0;
+    const txCount = blockData?.transactionCount || 0;
     const rpcPerSec = Math.max(100, txCount * 4 + Math.floor(Math.random() * 50));
     p.fill(0, 10, 30, 200);
     p.noStroke();
@@ -674,7 +674,7 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     p.noStroke();
 
     // Scrolling price bar — green/red based on real ETH price direction
-    const ethUp = (blockDataRef.current?.ethPriceChange24h || 0) >= 0;
+    const ethUp = (blockData?.ethPriceChange24h || 0) >= 0;
     for (let i = 0; i < 20; i++) {
       const dotX = ((fc * 0.6 + i * tickerW / 20) % tickerW) + cx - tickerW / 2;
       // Mix of real direction + local variation for visual interest
@@ -699,7 +699,7 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     for (let i = 0; i < 20; i++) {
       const x = cx - tickerW / 2 + (i / 19) * tickerW;
       // Use block txCount to generate a deterministic but varied sparkline
-      const seed = (blockDataRef.current?.blockNumber || 0) + i;
+      const seed = (blockData?.blockNumber || 0) + i;
       const val = 0.3 + ((seed * 7919 + i * 31) % 100) / 140; // pseudo-random from block number
       const y = chartY + chartH * (1 - val);
       p.vertex(x, y);
@@ -715,14 +715,14 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
     p.text('ETH/USD', cx - tickerW / 2 + 2, tickerY - tickerH / 2 + 1);
 
     // REAL price display from Alchemy/CoinGecko data
-    const realPrice = blockDataRef.current?.ethPrice || 0;
+    const realPrice = blockData?.ethPrice || 0;
     p.fill(ethUp ? 46 : 255, ethUp ? 230 : 50, ethUp ? 100 : 50, 230);
     p.textAlign(p.RIGHT, p.TOP);
     p.text(realPrice > 0 ? `$${Number(realPrice).toFixed(0)}` : '---', cx + tickerW / 2 - 2, tickerY - tickerH / 2 + 1);
     p.textAlign(p.CENTER, p.CENTER); // Reset
 
     // Trade flash burst — on high activity blocks
-    const flashThreshold = (blockDataRef.current?.transactionCount || 0) > 15;
+    const flashThreshold = (blockData?.transactionCount || 0) > 15;
     if (flashThreshold && fc % 60 < 3) {
       p.fill(46, 66, 248, 70);
       p.noStroke();
@@ -1064,8 +1064,8 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) 
 // ── Data-Driven Building Effects ────────────────────────────────────
 // Visual effects driven by real blockchain activity data
 function drawDataEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
-  // LOD gating: skip data effects when zoomed out far
-  if (zoomScale < 0.35) return;
+  // Data effects visible at all zoom levels for protocol buildings
+  if (zoomScale < 0.15) return; // only skip at extreme zoom-out
   const activity = building.activity || 0;
   const tier = building.sizeTier || 'medium';
   const isProtocol = !!building.protocol;
@@ -2054,6 +2054,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         // Initial ground render
         renderGroundToBuffer();
+
+        // Zoom is handled via p.mouseWheel (defined after p.draw)
       };
 
       p.draw = () => {
@@ -2617,7 +2619,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             // ── Sponsor-specific effects ──
             if (building.isSponsor) {
-              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale);
+              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale, blockDataRef.current);
             }
 
             // ── Data-driven visual effects ──
@@ -3037,6 +3039,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
+
       };
 
       // ── Camera drag controls ──
@@ -3080,47 +3083,31 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (containerRef.current) containerRef.current.style.cursor = 'grab';
       };
 
-      // ── Zoom controls (mouse wheel) ──
-      // Allow zoom anywhere over the canvas area — don't block on HUD overlays.
-      // Only skip if mouse is fully outside canvas bounds.
       p.mouseWheel = (event) => {
-        // Use canvas bounding rect for reliable position check
-        // (p.mouseX can be wrong when wheel event targets HUD overlays)
-        const canvas = containerRef.current?.querySelector('canvas');
-        if (!canvas) return;
-        const rect = canvas.getBoundingClientRect();
-        const clientX = event.clientX ?? event.x ?? 0;
-        const clientY = event.clientY ?? event.y ?? 0;
-        if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
-
-        // Compute mouse position relative to canvas
-        const mouseX = clientX - rect.left;
-        const mouseY = clientY - rect.top;
-
         const oldScale = scaleRef.current;
         if (!isFinite(oldScale) || oldScale <= 0) { scaleRef.current = fitScaleRef.current; return false; }
 
-        // Cancel any flyTo animation when user zooms
         cameraTargetRef.current = null;
 
-        // event.delta === event.deltaY in p5 v2; clamp to prevent trackpad extremes
+        // event.delta === event.deltaY in p5 v2
         const rawDelta = event.delta || event.deltaY || 0;
-        const clampedDelta = Math.max(-200, Math.min(200, rawDelta));
+        if (rawDelta === 0) return false;
+
+        const clampedDelta = Math.max(-300, Math.min(300, rawDelta));
         const zoomSpeed = 0.003;
         const delta = -clampedDelta * zoomSpeed;
-        const newScale = Math.max(0.15, Math.min(8.0, oldScale + delta * oldScale));
+        const newScale = Math.max(0.15, Math.min(8.0, oldScale * (1 + delta)));
 
-        // NaN/Infinity guard
-        if (!isFinite(newScale)) return false;
+        if (!isFinite(newScale) || Math.abs(newScale - oldScale) < 0.0001) return false;
 
-        // Zoom toward mouse position (keeps point under cursor stable)
-        const mx = mouseX - p.width / 2 - camRef.current.x;
-        const my = mouseY - p.height / 2 - camRef.current.y;
+        // Zoom toward mouse cursor
+        const worldMx = p.mouseX - p.width / 2 - camRef.current.x;
+        const worldMy = p.mouseY - p.height / 2 - camRef.current.y;
         const factor = 1 - newScale / oldScale;
-        camRef.current.x += mx * factor;
-        camRef.current.y += my * factor;
+        camRef.current.x += worldMx * factor;
+        camRef.current.y += worldMy * factor;
 
-        // Camera position sanity clamp (prevent drift to extreme values)
+        // Bounds + NaN guards
         const maxCam = 10000;
         camRef.current.x = Math.max(-maxCam, Math.min(maxCam, camRef.current.x));
         camRef.current.y = Math.max(-maxCam, Math.min(maxCam, camRef.current.y));
@@ -3128,7 +3115,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         if (!isFinite(camRef.current.y)) camRef.current.y = 0;
 
         scaleRef.current = newScale;
-        return false; // Prevent page scroll
+        return false; // prevents default scroll
       };
 
       // ── Hover detection for building tooltips ──
@@ -3167,6 +3154,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         });
 
         let hit = null;
+        let hitDist = Infinity;
         for (const b of sortedFTB) {
           if (!b.protocol || !b.permanent) continue;
 
@@ -3176,27 +3164,32 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
           let bx1, by1, bx2, by2;
           if (sprite) {
-            const sw = sprite.width * td.spriteScale;
+            // Use 70% of sprite width to tighten bbox (sprites have transparent edges)
+            const sw = sprite.width * td.spriteScale * 0.7;
             const sh = sprite.height * td.spriteScale;
-            // Matches rendering: bg.image(sprite, pos.x - sw/2, pos.y + TILE_H/2 - sh, sw, sh)
             bx1 = pos.x - sw / 2;
             by1 = pos.y + TILE_H / 2 - sh;
             bx2 = pos.x + sw / 2;
             by2 = pos.y + TILE_H / 2;
           } else {
-            // Procedural fallback — approximate with grid footprint
             const [fw, fh] = td.gridFootprint;
             const halfW = Math.floor(fw / 2);
             const halfH = Math.floor(fh / 2);
             bx1 = pos.x - halfW * TILE_W;
-            by1 = pos.y - 200; // rough building height
+            by1 = pos.y - 200;
             bx2 = pos.x + halfW * TILE_W;
             by2 = pos.y + TILE_H / 2;
           }
 
           if (worldX >= bx1 && worldX <= bx2 && worldY >= by1 && worldY <= by2) {
-            hit = b;
-            break; // front-to-back: first hit is the correct one
+            // Pick closest anchor point when multiple bboxes overlap
+            const dx = worldX - pos.x;
+            const dy = worldY - (pos.y - (by2 - by1) / 3); // bias toward building center
+            const dist = dx * dx + dy * dy;
+            if (dist < hitDist) {
+              hit = b;
+              hitDist = dist;
+            }
           }
         }
 
@@ -3219,6 +3212,11 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
     return () => {
       p5ReadyRef.current = false;
+      // Clean up window-level wheel listener
+      const cvs = containerRef.current?.querySelector('canvas');
+      if (cvs && cvs._arbCityWheelHandler) {
+        window.removeEventListener('wheel', cvs._arbCityWheelHandler, { capture: true });
+      }
       if (p5Ref.current) {
         p5Ref.current.remove();
         p5Ref.current = null;

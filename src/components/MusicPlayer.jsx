@@ -66,7 +66,7 @@ export default function MusicPlayer() {
   }, [muted]);
 
   return (
-    <div className="fixed bottom-3 right-3 z-50 flex items-center gap-1">
+    <div className="fixed z-50 flex items-center gap-1" style={{ top: 'calc(clamp(60px, 8vw, 80px) + 210px)', right: 'clamp(12px, 1.2vw, 16px)' }}>
       {/* Play/Pause button */}
       <button
         onClick={togglePlay}

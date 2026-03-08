@@ -16,7 +16,7 @@ export default memo(function CityNav({ canvasRef }) {
     const cy = (b.y1 + b.y2) / 2;
     const hoodCenter = worldToScreen(cx, cy);
     const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
-    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.0, 600);
+    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.8, 600);
   }, [canvasRef]);
 
   // Reset to full city view

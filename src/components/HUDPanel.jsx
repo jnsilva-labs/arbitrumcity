@@ -14,7 +14,7 @@ export default memo(function HUDPanel({ children, style }) {
       borderRadius: 4,
       boxShadow: '0 10px 15px -3px rgba(0,0,0,0.5)',
       transition: 'all 0.4s ease',
-      pointerEvents: 'auto',
+      pointerEvents: 'none',
       ...style,
     }}>
       {/* Gold corner accents */}

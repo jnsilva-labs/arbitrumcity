@@ -271,15 +271,15 @@ export default function App() {
       const v = dune.totalNftVolume24h >= 1e6
         ? (dune.totalNftVolume24h / 1e6).toFixed(1) + 'M'
         : Math.round(dune.totalNftVolume24h).toLocaleString();
-      duneEvents.push({ type: 'LARGE_TX', message: `NFT 24h: $${v}`, timestamp: Date.now() });
+      duneEvents.push({ type: 'DUNE_NFT', message: `NFT Vol 24h: $${v}`, timestamp: Date.now() });
     }
     if (dune.newWallets24h > 0) {
-      duneEvents.push({ type: 'MILESTONE', message: `${dune.newWallets24h.toLocaleString()} new wallets`, timestamp: Date.now() });
+      duneEvents.push({ type: 'DUNE_WALLETS', message: `${dune.newWallets24h.toLocaleString()} new wallets`, timestamp: Date.now() });
     }
     if (dune.nftTopCollections?.length > 0) {
       const top = dune.nftTopCollections[0];
       if (top.collection) {
-        duneEvents.push({ type: 'LARGE_TX', message: `Top NFT: ${top.collection}`, timestamp: Date.now() });
+        duneEvents.push({ type: 'DUNE_NFT', message: `Top NFT: ${top.collection}`, timestamp: Date.now() });
       }
     }
 
