@@ -58,10 +58,10 @@ export default memo(function CityNav({ canvasRef }) {
 
   return (
     <div className="fixed left-1/2 flex justify-center pointer-events-none"
-      style={{ bottom: 48, transform: 'translateX(-50%)', zIndex: 105 }}>
-      <div className="flex gap-1 px-2 py-1 pointer-events-auto items-center overflow-x-auto
-                      bg-black/60 backdrop-blur-md rounded-full border border-white/15"
-           style={{ maxWidth: 'calc(100vw - 40px)', scrollbarWidth: 'none' }}>
+      style={{ bottom: 82, transform: 'translateX(-50%)', zIndex: 105 }}>
+      <div className="flex gap-1 px-2 py-1.5 pointer-events-auto items-center flex-wrap justify-center
+                      bg-black/70 backdrop-blur-md rounded-2xl border border-white/15"
+           style={{ maxWidth: 'calc(100vw - 40px)' }}>
         {/* Reset / Fit button */}
         <button
           onClick={resetView}
