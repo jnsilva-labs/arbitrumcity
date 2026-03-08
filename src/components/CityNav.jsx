@@ -1,7 +1,10 @@
 import { useEffect, useCallback, memo } from 'react';
 import { NEIGHBORHOODS, worldToScreen, GRID_COLS, GRID_ROWS } from '../city/CityEngine.js';
+import useIsMobile from '../hooks/useIsMobile';
 
 export default memo(function CityNav({ canvasRef }) {
+  const isMobile = useIsMobile();
+
   // Stop event from reaching p5 canvas underneath
   const stopP5 = useCallback((e) => {
     e.stopPropagation();
@@ -16,7 +19,7 @@ export default memo(function CityNav({ canvasRef }) {
     const cy = (b.y1 + b.y2) / 2;
     const hoodCenter = worldToScreen(cx, cy);
     const gridCenter = worldToScreen(Math.floor(GRID_COLS / 2), Math.floor(GRID_ROWS / 2));
-    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 1.8, 600);
+    canvasRef.current.flyTo(-(hoodCenter.x - gridCenter.x), -(hoodCenter.y - gridCenter.y), 0.8, 600);
   }, [canvasRef]);
 
   // Reset to full city view
@@ -64,11 +67,14 @@ export default memo(function CityNav({ canvasRef }) {
 
   return (
     <div className="fixed left-1/2 flex justify-center pointer-events-none"
-      style={{ bottom: 'clamp(60px, 7vw, 82px)', transform: 'translateX(-50%)', zIndex: 105 }}>
-      <div className="flex gap-1 px-2 py-1.5 pointer-events-auto items-center flex-wrap justify-center
-                      bg-black/70 backdrop-blur-md rounded-2xl border border-white/15"
-           style={{ maxWidth: 'calc(100vw - 40px)' }}
-           onMouseDown={stopP5} onPointerDown={stopP5}>
+      style={{ bottom: 'clamp(60px, 7vw, 82px)', transform: 'translateX(-50%)', zIndex: 105,
+               width: isMobile ? '100%' : 'auto' }}>
+      <div className={`flex gap-1 px-2 py-1.5 pointer-events-auto items-center
+                      bg-black/70 backdrop-blur-md rounded-2xl border border-white/15
+                      ${isMobile ? 'citynav-scroll overflow-x-auto flex-nowrap' : 'flex-wrap justify-center'}`}
+           style={{ maxWidth: isMobile ? 'calc(100vw - 16px)' : 'calc(100vw - 40px)',
+                    WebkitOverflowScrolling: 'touch' }}
+           onMouseDown={stopP5} onPointerDown={stopP5} onTouchStart={stopP5}>
         {/* Reset / Fit button */}
         <button
           onClick={resetView}

@@ -35,7 +35,7 @@
 }
 
 html, body {
-  width: 100%; height: 100%;
+  width: 100%; height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--white);
@@ -80,12 +80,15 @@ body::before {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 60px 80px;
+  justify-content: safe center;
+  padding: clamp(24px, 4vh, 60px) clamp(16px, 4vw, 80px);
+  padding-top: clamp(48px, 6vh, 80px); /* room for back button */
   opacity: 0;
   visibility: hidden;
   transition: none;
   z-index: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .slide.active {
@@ -227,6 +230,33 @@ p, li {
   box-shadow: 0 0 8px rgba(40, 160, 240, 0.5);
 }
 
+/* ---- BACK TO CITY BUTTON ---- */
+.back-btn {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 100;
+  background: var(--bg-panel);
+  border: 2px solid var(--gold);
+  color: var(--gold);
+  font-family: var(--font-title);
+  font-size: clamp(7px, 1vw, 10px);
+  padding: 8px 14px;
+  cursor: pointer;
+  text-decoration: none;
+  letter-spacing: 1px;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.back-btn:hover {
+  background: var(--gold);
+  color: var(--bg);
+  box-shadow: 0 0 16px rgba(201, 168, 76, 0.3);
+}
+
 /* ---- FULLSCREEN BUTTON ---- */
 .fullscreen-btn {
   position: fixed;
@@ -258,13 +288,7 @@ p, li {
 /* ---- SLIDE 1: TITLE ---- */
 .slide-title {
   text-align: center;
-  gap: 32px;
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  gap: clamp(16px, 2.5vh, 32px);
 }
 
 .skyline {
@@ -345,7 +369,7 @@ p, li {
 }
 
 /* ---- SLIDE 2: PROBLEM ---- */
-.slide-problem { text-align: center; gap: 40px; }
+.slide-problem { text-align: center; gap: clamp(20px, 3vh, 40px); }
 
 .problem-items {
   display: flex;
@@ -383,7 +407,7 @@ p, li {
 }
 
 /* ---- SLIDE 3: SOLUTION ---- */
-.slide-solution { text-align: center; gap: 36px; }
+.slide-solution { text-align: center; gap: clamp(16px, 2.5vh, 36px); }
 
 .solution-grid {
   display: grid;
@@ -429,7 +453,7 @@ p, li {
 }
 
 /* ---- SLIDE 4: HOW IT WORKS ---- */
-.slide-architecture { gap: 36px; }
+.slide-architecture { gap: clamp(16px, 2.5vh, 36px); }
 
 .arch-flow {
   display: flex;
@@ -497,11 +521,12 @@ p, li {
 }
 
 /* ---- SLIDE 5: THE CITY ---- */
-.slide-city { gap: 32px; }
+.slide-city { gap: clamp(14px, 2vh, 32px); }
 
 .screenshot-slot {
   width: min(92%, 1050px);
   aspect-ratio: 16/9;
+  max-height: 50dvh;
   border: 3px dashed var(--gray-dim);
   background: var(--bg-panel);
   display: flex;
@@ -585,7 +610,7 @@ p, li {
 }
 
 /* ---- SLIDE 6: DATA = SOUL ---- */
-.slide-data { gap: 28px; }
+.slide-data { gap: clamp(14px, 2vh, 28px); }
 
 .data-mappings {
   display: grid;
@@ -632,7 +657,7 @@ p, li {
 }
 
 /* ---- SLIDE 7: BUILT IN 3 DAYS ---- */
-.slide-built { gap: 28px; }
+.slide-built { gap: clamp(14px, 2vh, 28px); }
 
 .tech-stack {
   display: flex;
@@ -682,7 +707,7 @@ p, li {
 }
 
 /* ---- SLIDE 8: SPONSORS ---- */
-.slide-sponsors { gap: 32px; }
+.slide-sponsors { gap: clamp(14px, 2vh, 32px); }
 
 .sponsor-grid {
   display: grid;
@@ -725,7 +750,7 @@ p, li {
 }
 
 /* ---- SLIDE 9: ROADMAP ---- */
-.slide-roadmap { gap: 24px; }
+.slide-roadmap { gap: clamp(12px, 2vh, 24px); }
 
 .roadmap-container {
   display: grid;
@@ -799,9 +824,7 @@ p, li {
 /* ---- SLIDE 10: CTA ---- */
 .slide-cta {
   text-align: center;
-  gap: 32px;
-  position: relative;
-  overflow: hidden;
+  gap: clamp(16px, 2.5vh, 32px);
 }
 
 .cta-main {
@@ -872,16 +895,82 @@ p, li {
   100% { transform: translateY(-10vh) translateX(var(--drift)); opacity: 0; }
 }
 
+/* ---- SCALE CONTENT TO FIT VIEWPORT ---- */
+.slide-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  width: 100%;
+  max-width: 1200px;
+  flex-shrink: 0;
+}
+
+/* Ensure grids scale down on shorter viewports */
+.problem-items,
+.solution-grid,
+.data-mappings,
+.achievements,
+.sponsor-grid,
+.roadmap-container,
+.arch-flow,
+.arch-details,
+.tech-stack,
+.city-stats {
+  width: 100%;
+  max-width: 1100px;
+}
+
 /* ---- RESPONSIVE ---- */
 @media (max-width: 768px) {
-  .slide { padding: 32px 24px; }
+  .slide {
+    padding: 48px 16px 24px;
+  }
   .solution-grid,
-  .data-mappings,
-  .achievements,
-  .sponsor-grid { grid-template-columns: 1fr; }
+  .data-mappings { grid-template-columns: 1fr; }
+  .achievements { grid-template-columns: 1fr; gap: 6px; }
+  .sponsor-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .roadmap-container { grid-template-columns: 1fr; }
   .arch-details { grid-template-columns: repeat(3, 1fr); }
   .arch-flow { gap: 8px; }
+  .back-btn { font-size: 7px; padding: 6px 10px; }
+  .nav { bottom: 12px; right: 16px; }
+  .problem-item { padding: 14px 18px; }
+  .sponsor-card { padding: 14px; }
+  .roadmap-phase { padding: 18px; }
+  .achievement { padding: 6px 10px; font-size: clamp(12px, 1.2vw, 16px); }
+}
+
+@media (max-height: 700px) {
+  .slide { padding-top: 48px; padding-bottom: 16px; }
+  h2 { font-size: clamp(16px, 2.5vw, 28px); margin-bottom: 4px; }
+  .problem-item { padding: 12px 20px; }
+  .problem-items { gap: 14px; }
+  .solution-grid { gap: 14px; }
+  .solution-card { padding: 16px; }
+  .solution-card p { font-size: clamp(12px, 1.2vw, 16px); }
+  .data-map { padding: 12px 18px; }
+  .data-mappings { gap: 10px; }
+  .achievement { padding: 8px 14px; font-size: clamp(12px, 1.2vw, 16px); }
+  .achievements { gap: 8px; }
+  .tech-badge { padding: 8px 14px; }
+  .sponsor-card { padding: 18px; }
+  .sponsor-grid { gap: 14px; }
+  .roadmap-phase { padding: 18px; }
+  .roadmap-items { gap: 10px; }
+  .arch-node { padding: 12px 16px; min-width: 110px; }
+}
+
+@media (max-height: 550px) {
+  .slide { padding-top: 40px; padding-bottom: 12px; }
+  h2 { font-size: clamp(14px, 2vw, 22px); }
+  .problem-item { padding: 8px 14px; }
+  .solution-grid { gap: 8px; }
+  .solution-card { padding: 10px; }
+  .achievements { grid-template-columns: 1fr; gap: 4px; }
+  .sponsor-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .data-mappings { gap: 6px; }
 }
 </style>
 </head>
@@ -892,6 +981,9 @@ p, li {
 
 <!-- Progress bar -->
 <div class="progress" id="progress"></div>
+
+<!-- Back to Arbitrum City -->
+<a class="back-btn" href="/" onclick="if(window.opener){window.close();return false;}">&#9668; BACK TO CITY</a>
 
 <!-- Fullscreen button -->
 <button class="fullscreen-btn" onclick="toggleFullscreen()">[ F11 ]</button>

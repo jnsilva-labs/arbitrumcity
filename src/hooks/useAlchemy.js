@@ -176,14 +176,22 @@ function hexToEth(value) {
   return parseInt(hex, 16) / 1e18;
 }
 
-// ─── ETH Price from CoinGecko (cached, 60s refresh) ───────────────
+// ─── ETH + Token Prices from CoinGecko (cached, 60s refresh) ──────
 let _ethPriceCache = { price: 0, prevPrice: 0, lastFetch: 0 };
+
+// Arbitrum ecosystem tokens for Robinhood ticker
+const TOKEN_IDS = 'ethereum,arbitrum,gmx,magic,radiant-capital,gains-network,pendle,camelot-token';
+const TOKEN_MAP = {
+  ethereum: 'ETH', arbitrum: 'ARB', gmx: 'GMX', magic: 'MAGIC',
+  'radiant-capital': 'RDNT', 'gains-network': 'GNS', pendle: 'PENDLE', 'camelot-token': 'GRAIL',
+};
+let _tokenPricesCache = { prices: {}, lastFetch: 0 };
 
 async function fetchEthPrice() {
   if (Date.now() - _ethPriceCache.lastFetch < 60000) return _ethPriceCache;
   try {
     const res = await fetch(
-      'https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_24hr_change=true'
+      `https://api.coingecko.com/api/v3/simple/price?ids=${TOKEN_IDS}&vs_currencies=usd&include_24hr_change=true`
     );
     if (res.ok) {
       const data = await res.json();
@@ -194,6 +202,14 @@ async function fetchEthPrice() {
         change24h: data?.ethereum?.usd_24h_change || 0,
         lastFetch: Date.now(),
       };
+      // Build token prices map: { ARB: { price, change24h }, GMX: { ... }, ... }
+      const tp = {};
+      for (const [cgId, sym] of Object.entries(TOKEN_MAP)) {
+        if (data?.[cgId]) {
+          tp[sym] = { price: data[cgId].usd || 0, change24h: data[cgId].usd_24h_change || 0 };
+        }
+      }
+      _tokenPricesCache = { prices: tp, lastFetch: Date.now() };
     }
   } catch (e) {
     // Silent fail — keep cached price
@@ -201,6 +217,7 @@ async function fetchEthPrice() {
   return _ethPriceCache;
 }
 
+export function getTokenPrices() { return _tokenPricesCache.prices; }
 export { fetchEthPrice };
 
 export function useAlchemy() {
@@ -350,5 +367,5 @@ export function useAlchemy() {
     return () => clearInterval(interval);
   }, []);
 
-  return { blockData, recentTxs, isLive: !!alchemy };
+  return { blockData, recentTxs, isLive: !!alchemy, tokenPrices: _tokenPricesCache.prices };
 }

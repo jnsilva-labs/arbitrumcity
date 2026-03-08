@@ -24,6 +24,7 @@ import HUDTopRight from './components/HUDTopRight';
 import HUDBottomLeft from './components/HUDBottomLeft';
 import HUDBottomRight from './components/HUDBottomRight';
 import MusicPlayer from './components/MusicPlayer';
+import useIsMobile from './hooks/useIsMobile';
 
 class NavErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { hasError: false, error: null }; }
@@ -34,7 +35,7 @@ class NavErrorBoundary extends Component {
 
 export default function App() {
   // Data hooks
-  const { blockData: liveBlockData, recentTxs: liveRecentTxs, isLive } = useAlchemy();
+  const { blockData: liveBlockData, recentTxs: liveRecentTxs, isLive, tokenPrices } = useAlchemy();
   const dune = useDune();
   const futures = useBinanceFutures();
   const defiLlamaTvl = useDefiLlama();
@@ -49,7 +50,8 @@ export default function App() {
   const [captureFlash, setCaptureFlash] = useState(false);
   const [useMock, setUseMock] = useState(!isLive);
   const [blockHistory, setBlockHistory] = useState([]);
-  const [hudVisible, setHudVisible] = useState(true);
+  const isMobile = useIsMobile();
+  const [hudVisible, setHudVisible] = useState(() => window.innerWidth > 768);
 
   // Dune-derived aggregate metrics (updates every 5 min, supplements real-time Alchemy)
   const duneTvl = dune.totalDexVolume24h + dune.totalStablecoinVolume24h; // proxy TVL from volume
@@ -78,7 +80,10 @@ export default function App() {
 
   // Process a new block (from either live or mock data)
   const handleNewBlock = useCallback((newBlockData, newTxs) => {
-    // Update weather: ETH price is primary driver, gas is secondary modifier
+    // Update weather: epoch sets base, ETH price can worsen, gas can worsen further
+    if (newBlockData.blockNumber) {
+      weatherRef.current.updateBlockEpoch(newBlockData.blockNumber);
+    }
     if (newBlockData.ethPriceChange !== undefined) {
       weatherRef.current.updateEthPrice(newBlockData.ethPriceChange);
     }
@@ -286,6 +291,14 @@ export default function App() {
     if (duneEvents.length > 0) {
       setEvents(prev => [...duneEvents, ...prev].slice(0, 8));
     }
+
+    // Feed Dune data into weather storm triggers
+    weatherRef.current.updateDataTriggers({
+      gasPrice: blockData?.gasPrice || 0,
+      dexVolume24h: dune.totalDexVolume24h || 0,
+      nftVolume24h: dune.totalNftVolume24h || 0,
+      newWallets24h: dune.newWallets24h || 0,
+    });
   }, [dune.lastUpdate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toggle mock/live with 'M' key
@@ -344,33 +357,36 @@ export default function App() {
         cityStats={cityStats}
         onHoverBuilding={handleHoverBuilding}
         futures={futures}
+        events={events}
+        tokenPrices={tokenPrices}
+        dune={dune}
       />
 
       {/* ── Navigation: minimap, neighborhood pills, zoom controls ── */}
-      {hudVisible && <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary>}
+      <NavErrorBoundary><CityNav canvasRef={canvasRef} /></NavErrorBoundary>
 
       {/* ── ARBITRUM CITY Title Bar ── */}
       <div style={{
         position: 'fixed', top: 0, left: 0, right: 0, height: 'clamp(48px, 6vw, 72px)',
         backgroundColor: '#0f1e35', borderBottom: '1px solid #2a4a6a',
         zIndex: 110, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '0 24px', pointerEvents: 'none',
+        padding: isMobile ? '0 12px' : '0 24px', pointerEvents: 'none',
       }}>
         {/* Left: Title */}
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, pointerEvents: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: isMobile ? 8 : 14, pointerEvents: 'auto' }}>
           <span style={{
             fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(14px, 2vw, 26px)',
             color: '#C9A84C', letterSpacing: '0.12em',
             textShadow: '0 0 20px rgba(201,168,76,0.4), 0 0 40px rgba(201,168,76,0.2)',
           }}>ARBITRUM CITY</span>
-          <span style={{
+          {!isMobile && <span style={{
             fontFamily: "'Share Tech Mono', monospace", fontSize: 'clamp(8px, 0.9vw, 11px)',
             color: 'rgba(255,255,255,0.35)',
-          }}>A LIVING BLOCKCHAIN</span>
+          }}>A LIVING BLOCKCHAIN</span>}
         </div>
         {/* Right: SNAP + Wallet + LIVE */}
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', pointerEvents: 'auto' }}>
-          <button
+        <div style={{ display: 'flex', gap: isMobile ? 8 : 14, alignItems: 'center', pointerEvents: 'auto' }}>
+          {!isMobile && <button
             onClick={() => window.open('/pitch-deck/index.html', '_blank')}
             className="font-pixel cursor-pointer transition-all hover:brightness-125"
             style={{
@@ -378,20 +394,20 @@ export default function App() {
               background: 'transparent', border: '1px solid #C9A84C',
               color: '#C9A84C', textShadow: '0 0 4px rgba(201,168,76,0.3)',
             }}
-          >PITCH</button>
+          >PITCH</button>}
           <button
             onClick={handleSnapshot}
             className="font-pixel cursor-pointer transition-all hover:brightness-125"
             style={{
-              fontSize: 'clamp(8px, 0.8vw, 10px)', padding: '8px 16px',
+              fontSize: isMobile ? '9px' : 'clamp(8px, 0.8vw, 10px)', padding: isMobile ? '6px 10px' : '8px 16px',
               background: 'transparent', border: '1px solid #E8871A',
               color: '#E8871A', textShadow: '0 0 4px rgba(232,135,26,0.3)',
             }}
           >SNAP</button>
-          <WalletButton />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 8 }}>
+          {!isMobile && <WalletButton />}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 8, marginLeft: isMobile ? 0 : 8 }}>
             <span className="live-pulse" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: isLive && !useMock ? '#27AE60' : '#E8871A' }} />
-            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(8px, 0.8vw, 10px)', color: isLive && !useMock ? '#27AE60' : '#E8871A' }}>
+            <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: isMobile ? '8px' : 'clamp(8px, 0.8vw, 10px)', color: isLive && !useMock ? '#27AE60' : '#E8871A' }}>
               {isLive && !useMock ? 'LIVE' : 'DEMO'}
             </span>
           </div>
@@ -402,7 +418,7 @@ export default function App() {
               border: 'none',
               color: hudVisible ? 'rgba(255,255,255,0.3)' : 'rgba(201,168,76,0.5)',
               fontFamily: "'Share Tech Mono', monospace",
-              fontSize: 'clamp(8px, 0.8vw, 10px)',
+              fontSize: isMobile ? '8px' : 'clamp(8px, 0.8vw, 10px)',
               cursor: 'pointer',
               padding: '4px 8px',
               letterSpacing: '0.1em',
@@ -438,7 +454,7 @@ export default function App() {
         position: 'fixed', bottom: 0, left: 0, right: 0, height: 'clamp(32px, 4vw, 44px)',
         backgroundColor: '#0f1e35', borderTop: '1px solid #2a4a6a',
         zIndex: 110, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(10px, 1.8vw, 24px)',
-        pointerEvents: 'none',
+        pointerEvents: 'none', overflow: 'hidden',
       }}>
         <span style={{ fontFamily: "'Press Start 2P', monospace", fontSize: 'clamp(6px, 0.6vw, 8px)', color: '#8A9BB5' }}>POWERED BY</span>
         {[
@@ -462,7 +478,9 @@ export default function App() {
         <div
           className="fixed z-50 pointer-events-none"
           style={{
-            left: Math.min(tooltipPos.x + 16, window.innerWidth - 260),
+            left: isMobile
+              ? Math.max(8, Math.min(tooltipPos.x - 90, window.innerWidth - 200))
+              : Math.min(tooltipPos.x + 16, window.innerWidth - 260),
             top: Math.max(tooltipPos.y - 10, 8),
           }}
         >

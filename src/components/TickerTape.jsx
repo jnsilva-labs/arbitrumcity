@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, memo } from 'react';
+import useIsMobile from '../hooks/useIsMobile';
 
 // ── Event icons and colors ──
 const EVENT_STYLES = {
@@ -36,6 +37,7 @@ const SPONSOR_COLORS = {
  *              totalDexVolume24h, totalStablecoinVolume24h, newWallets24h, nftMarketplace }
  */
 export default memo(function TickerTape({ events = [], blockData, protocolActivity = {}, duneData, futures }) {
+  const isMobile = useIsMobile();
   const scrollRef = useRef(null);
   const scrollPosRef = useRef(0);
   const animIdRef = useRef(null);
@@ -309,7 +311,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
       <div style={{
         position: 'absolute', left: 0, top: 0, bottom: 0, zIndex: 2,
         display: 'flex', alignItems: 'center',
-        padding: '0 14px',
+        padding: isMobile ? '0 8px' : '0 14px',
         background: 'linear-gradient(to right, rgba(6,12,24,0.99) 60%, transparent)',
       }}>
         <span style={{
@@ -339,7 +341,7 @@ export default memo(function TickerTape({ events = [], blockData, protocolActivi
           overflow: 'hidden',
           whiteSpace: 'nowrap',
           gap: 0,
-          paddingLeft: 80, // Space for LIVE badge
+          paddingLeft: isMobile ? 50 : 80, // Space for LIVE badge
         }}
       >
         {displayItems.map((item, i) => {

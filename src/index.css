@@ -260,3 +260,14 @@ body {
   border-left-color: var(--arb-blue);
   background: rgba(18, 170, 255, 0.03);
 }
+
+/* ── Mobile-specific ── */
+@media (max-width: 768px) {
+  html, body {
+    overscroll-behavior: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .citynav-scroll::-webkit-scrollbar { display: none; }
+  .citynav-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+}

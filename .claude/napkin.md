@@ -78,6 +78,8 @@ The #1 time sink has been SIZE_TIER oscillation. Here's the full history:
 | 03-07 | self | Medium 1.3x invisible at zoomed-out | Need 6.0x+ for protocols to read as buildings on full city view |
 | 03-07 | user | "Everything miniature" after 20% reduction | Sponsors at 96×128 dominate. Always bump small tiers when reducing big ones |
 | 03-07 | self | Scale oscillation wasted hours | Go BIG first, dial back. Never tweak by tiny increments |
+| 03-08 | self | drawSponsorEffects (module-level) used tokenPricesRef (component ref) | PASS data as parameter. This is the THIRD time this bug pattern occurred. Module-level fns CANNOT access useRef vars. ALWAYS pass as params. |
+| 03-08 | self | Buildings disappeared — no visible error | ReferenceError in draw() before buffer rebuild = buildings never render. Ground renders from setup(), but buildings only render from end-of-draw() rebuild check |
 
 ## User Preferences
 - **HIGHEST quality** pixel art — reference eBoy, Waneella, Fool

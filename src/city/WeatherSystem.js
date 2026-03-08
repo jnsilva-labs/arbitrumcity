@@ -1,6 +1,7 @@
-// WeatherSystem.js — ETH-price-driven weather for Arbitrum City
-// ETH price movement is the PRIMARY weather driver (mood of the city)
-// Gas price is SECONDARY — can worsen weather but never improve it
+// WeatherSystem.js — Block-epoch + data-driven weather for Arbitrum City
+// Base weather changes every ~3 hours via block epoch (deterministic from block number)
+// Storm triggers: gas spikes, DEX volume surges, ETH crash
+// Lightning triggers: NFT activity, high gas
 
 const WEATHER_STATES = {
   CLEAR: 'clear',
@@ -16,6 +17,18 @@ const STATE_SEVERITY = {
   [WEATHER_STATES.RAIN]: 2,
   [WEATHER_STATES.STORM]: 3,
 };
+
+// ~3 hours of Arbitrum blocks (4 blocks/sec × 3600 × 3)
+const BLOCKS_PER_EPOCH = 43200;
+
+// Simple hash for deterministic weather from epoch number
+function epochToWeather(epoch) {
+  const hash = ((epoch * 2654435761) >>> 0) % 100; // Knuth multiplicative hash
+  if (hash < 40) return WEATHER_STATES.CLEAR;      // 40% clear
+  if (hash < 70) return WEATHER_STATES.CLOUDS;     // 30% clouds
+  if (hash < 90) return WEATHER_STATES.RAIN;        // 20% rain
+  return WEATHER_STATES.STORM;                       // 10% storm
+}
 
 // Gas thresholds (gwei) — LOWERED for Arbitrum's ultra-low gas environment
 // Arbitrum typical: 0.01-0.1 gwei. These thresholds make weather actually trigger.
@@ -36,11 +49,13 @@ class WeatherSystem {
     this.windSpeed = 0;
     this.targetWindSpeed = 0;
 
-    // ETH-price-driven base state (primary driver)
+    // Block-epoch base state (primary driver — changes every ~3h)
+    this._epochBaseState = WEATHER_STATES.CLEAR;
+    this._lastEpoch = -1;
+    // Data-driven overlays
     this._ethBaseState = WEATHER_STATES.CLEAR;
     this._ethBaseIntensity = 0;
     this._ethBaseWindSpeed = 0;
-    // Track whether ETH crash is forcing storm
     this._ethCrashStorm = false;
 
     // Initialize cloud layer
@@ -56,23 +71,64 @@ class WeatherSystem {
     }
   }
 
-  // PRIMARY weather driver — ETH price movement
+  // PRIMARY weather driver — block epoch (changes every ~3 hours)
+  updateBlockEpoch(blockNumber) {
+    if (!blockNumber || blockNumber <= 0) return;
+    const epoch = Math.floor(blockNumber / BLOCKS_PER_EPOCH);
+    if (epoch !== this._lastEpoch) {
+      this._lastEpoch = epoch;
+      this._epochBaseState = epochToWeather(epoch);
+      // Set base intensity from epoch state
+      const baseIntensities = { clear: 0, clouds: 0.2, rain: 0.4, storm: 0.7 };
+      const baseWinds = { clear: 0.1, clouds: 0.3, rain: 1.0, storm: 2.5 };
+      this.state = this._epochBaseState;
+      this.targetIntensity = baseIntensities[this._epochBaseState] || 0;
+      this.targetWindSpeed = baseWinds[this._epochBaseState] || 0.1;
+    }
+  }
+
+  // Data-driven storm triggers (Dune volume, gas, NFT activity)
+  updateDataTriggers({ gasPrice, dexVolume24h, nftVolume24h, newWallets24h }) {
+    // Gas spike → increase rain/lightning chance
+    if (gasPrice > 0.15) {
+      if (STATE_SEVERITY[this.state] < STATE_SEVERITY[WEATHER_STATES.STORM]) {
+        this.state = WEATHER_STATES.STORM;
+        this.targetIntensity = Math.max(this.targetIntensity, 0.7);
+        this.targetWindSpeed = Math.max(this.targetWindSpeed, 2.5);
+      }
+    } else if (gasPrice > 0.04) {
+      if (STATE_SEVERITY[this.state] < STATE_SEVERITY[WEATHER_STATES.RAIN]) {
+        this.state = WEATHER_STATES.RAIN;
+        this.targetIntensity = Math.max(this.targetIntensity, 0.4);
+      }
+    }
+
+    // DEX volume surge (>$500M) → storm
+    if (dexVolume24h > 500_000_000) {
+      if (STATE_SEVERITY[this.state] < STATE_SEVERITY[WEATHER_STATES.STORM]) {
+        this.state = WEATHER_STATES.STORM;
+        this.targetIntensity = Math.max(this.targetIntensity, 0.6);
+        this.targetWindSpeed = Math.max(this.targetWindSpeed, 2);
+      }
+    }
+
+    // New wallets growth → wind speed increase (city bustling)
+    if (newWallets24h > 1000) {
+      this.targetWindSpeed = Math.max(this.targetWindSpeed, 0.5 + Math.min(2, newWallets24h / 2000));
+    }
+  }
+
+  // SECONDARY weather driver — ETH price movement (can worsen epoch base, never improve it)
   // priceChange is fractional: 0.03 = up 3%, -0.05 = down 5%
   updateEthPrice(priceChange) {
-    if (priceChange > 0.02) {
-      // Bull — clear skies, sunshine
-      this._ethBaseState = WEATHER_STATES.CLEAR;
-      this._ethBaseIntensity = 0;
-      this._ethBaseWindSpeed = 0.1;
-      this._ethCrashStorm = false;
-    } else if (priceChange > 0.005) {
-      // Mild bull — clear
-      this._ethBaseState = WEATHER_STATES.CLEAR;
-      this._ethBaseIntensity = 0;
-      this._ethBaseWindSpeed = 0.1;
+    if (priceChange > 0.005) {
+      // Bull — no worsening
+      this._ethBaseState = this._epochBaseState;
+      this._ethBaseIntensity = this.targetIntensity;
+      this._ethBaseWindSpeed = this.targetWindSpeed;
       this._ethCrashStorm = false;
     } else if (priceChange > -0.005) {
-      // Neutral — light clouds (small neutral band)
+      // Neutral — light clouds (only worsen if epoch is calmer)
       this._ethBaseState = WEATHER_STATES.CLOUDS;
       this._ethBaseIntensity = 0.15;
       this._ethBaseWindSpeed = 0.3;
@@ -91,10 +147,19 @@ class WeatherSystem {
       this._ethCrashStorm = true;
     }
 
-    // Apply ETH base state
-    this.state = this._ethBaseState;
-    this.targetIntensity = this._ethBaseIntensity;
-    this.targetWindSpeed = this._ethBaseWindSpeed;
+    // ETH can only WORSEN weather (push severity up from epoch base)
+    const epochSeverity = STATE_SEVERITY[this._epochBaseState] || 0;
+    const ethSeverity = STATE_SEVERITY[this._ethBaseState] || 0;
+
+    if (ethSeverity > epochSeverity) {
+      this.state = this._ethBaseState;
+      this.targetIntensity = this._ethBaseIntensity;
+      this.targetWindSpeed = this._ethBaseWindSpeed;
+    } else if (ethSeverity === epochSeverity) {
+      this.targetIntensity = Math.max(this.targetIntensity, this._ethBaseIntensity);
+      this.targetWindSpeed = Math.max(this.targetWindSpeed, this._ethBaseWindSpeed);
+    }
+    // else: ETH is milder — keep epoch state
   }
 
   // SECONDARY weather modifier — gas price can worsen weather but not improve it

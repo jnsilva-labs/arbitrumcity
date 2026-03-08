@@ -674,6 +674,85 @@ const GENERIC_DISTRICT_SPRITES = {
   perps: 'derivatives_generic',  // Perps uses derivatives generic (trading)
 };
 
+// ---------------------------------------------------------------------------
+// Neighborhood-themed filler buildings — city planner mindset
+// Each neighborhood gets thematic building names that match its district identity.
+// Fillers use procedural rendering with neighborhood tint, so these names drive
+// the tooltip/label and the buildingStyle variant for visual variety.
+// ---------------------------------------------------------------------------
+const NEIGHBORHOOD_FILLERS = {
+  defi: [
+    'Small Trading Desk', 'Swap Kiosk', 'Liquidity Booth', 'Token Exchange',
+    'DEX Terminal', 'Price Feed Office', 'AMM Station', 'Order Book Annex',
+  ],
+  lending: [
+    'Credit Union', 'Loan Office', 'Collateral Vault', 'Interest Rate Bureau',
+    'Deposit Counter', 'Lending Booth', 'Flash Loan Kiosk', 'Borrow Desk',
+  ],
+  derivatives: [
+    'Futures Kiosk', 'Options Desk', 'Margin Office', 'Hedge Fund Annex',
+    'Leverage Booth', 'Contract Terminal', 'Risk Assessment Office', 'Swap Desk',
+  ],
+  options: [
+    'Call/Put Booth', 'Strike Price Kiosk', 'Expiry Desk', 'Premium Office',
+    'Volatility Station', 'Greeks Calculator', 'Covered Call Shop', 'Options Clerk',
+  ],
+  yield: [
+    'Greenhouse', 'Growth Lab', 'Compost Station', 'Harvest Shed',
+    'Yield Nursery', 'Farm Stand', 'Seed Vault', 'Irrigation Office',
+  ],
+  bridge: [
+    'Customs House', 'Small Dock', 'Cargo Shed', 'Transit Booth',
+    'Ferry Terminal', 'Port Office', 'Relay Station', 'Cross-Chain Kiosk',
+  ],
+  gaming: [
+    'Arcade Cabinet', 'Game Studio', 'NFT Gallery', 'Pixel Art Shop',
+    'Loot Box Vendor', 'Quest Board', 'Item Forge', 'Achievement Hall',
+  ],
+  infra: [
+    'Server Rack', 'Antenna Tower', 'Node Station', 'API Gateway',
+    'Cache Server', 'Load Balancer', 'Monitoring Post', 'RPC Relay',
+  ],
+  rwa: [
+    'Insurance Office', 'Real Estate Desk', 'Title Registry', 'Escrow Booth',
+    'Appraisal Office', 'Asset Clerk', 'Compliance Desk', 'Deed Office',
+  ],
+  governance: [
+    'Town Hall Annex', 'Voting Booth', 'Proposal Desk', 'Council Chamber',
+    'Delegate Office', 'Quorum Room', 'DAO Registry', 'Governance Kiosk',
+  ],
+  staking: [
+    'Security Booth', 'Lock House', 'Validator Station', 'Stake Desk',
+    'Reward Office', 'Delegation Kiosk', 'Slashing Monitor', 'Epoch Counter',
+  ],
+  aggregator: [
+    'Routing Station', 'Price Router', 'Multi-DEX Terminal', 'Path Optimizer',
+    'Fee Comparator', 'Aggregation Kiosk', 'Split Order Desk', 'Best Rate Booth',
+  ],
+  social: [
+    'Community Center', 'Chat Lounge', 'Forum Hall', 'Social Club',
+    'Member Lounge', 'Event Space', 'Meetup Room', 'Profile Registry',
+  ],
+  ai: [
+    'Data Center', 'ML Lab', 'Neural Hub', 'Inference Server',
+    'Training Pod', 'Analytics Desk', 'Prediction Booth', 'Model Registry',
+  ],
+  perps: [
+    'Futures Office', 'Perpetual Desk', 'Funding Rate Kiosk', 'Liquidation Monitor',
+    'Open Interest Booth', 'Mark Price Terminal', 'Leverage Clerk', 'PnL Office',
+  ],
+};
+
+// Filler building types per sector — determines building height class for procedural rendering
+// Each sector gets a type that matches its character (office = taller, commercial = mid, residential = low)
+const FILLER_BUILDING_TYPES = {
+  defi: 'commercial', lending: 'office', derivatives: 'commercial',
+  options: 'commercial', yield: 'residential', bridge: 'commercial',
+  gaming: 'commercial', infra: 'office', rwa: 'office',
+  governance: 'office', staking: 'office', aggregator: 'commercial',
+  social: 'residential', ai: 'office', perps: 'commercial',
+};
+
 // Park / plaza / fountain sprites for open spaces between buildings
 const OPEN_SPACE_SPRITES = ['park_0', 'park_1', 'park_2', 'park_3'];
 
@@ -1989,13 +2068,17 @@ function initCity() {
     return dA - dB;
   });
 
-  // ── SPACED FILLERS: every protocol gets a buffer zone ──
-  // The city should BREATHE. Protocols are landmarks with clear space around them.
-  // Fillers go in the gaps BETWEEN protocol clusters, not jammed up against them.
+  // ── SPACED FILLERS: fill empty city blocks with neighborhood-themed buildings ──
+  // City planner mindset: fillers make the city feel dense and alive.
+  // Each filler is themed to its neighborhood — bank-like for lending, arcade-like for gaming.
+  // Mix of tiny (1x1) and medium (3x3) tiers for visual variety.
+  // Parks/open spaces provide breathing room (15% of fillers).
 
   // Step 1: Build a "no-filler zone" around every protocol building
-  const PROTOCOL_BUFFER = 4;  // 4 cells of clear space around every protocol
-  const SPONSOR_BUFFER = 6;   // 6 cells around sponsors
+  // Reduced buffers from previous values — protocols already have gridFootprint clearance.
+  // The city should feel PACKED, not sparse. Protocols stand out via size, not empty space.
+  const PROTOCOL_BUFFER = 2;  // 2 cells of clear space around protocol buildings
+  const SPONSOR_BUFFER = 3;   // 3 cells around sponsors (prominence, not emptiness)
   const noFillerZone = new Set();
   for (const b of buildings) {
     if (!b.protocol) continue; // only protocol buildings get buffers
@@ -2015,9 +2098,10 @@ function initCity() {
     }
   }
 
-  // Step 2: Place fillers with spacing — each filler buffers 2 cells around itself
-  const MAX_FILLERS = 150;
-  const FILLER_BUFFER = 2; // 2 cells between each filler
+  // Step 2: Place fillers — dense city blocks with themed buildings
+  // Target: 300-500 fillers to fill ~30-40% of buildable cells
+  const MAX_FILLERS = 500;
+  const FILLER_BUFFER = 1;  // 1 cell between fillers — tight urban fabric
   let fillerCount = 0;
 
   for (const cell of validFillerCells) {
@@ -2031,18 +2115,37 @@ function initCity() {
     const neighborhood = getNeighborhoodForCell(gx, gy);
     if (!neighborhood) continue;
 
-    const sizeTier = 'tiny';
+    // Size tier: 75% tiny (1x1), 25% medium (3x3) for visual variety
+    // Medium fillers need footprint clearance — they occupy 3x3 cells
+    const wantMedium = Math.random() < 0.25;
+    let sizeTier = 'tiny';
+    if (wantMedium && isFootprintClear(gx, gy, 'medium')) {
+      sizeTier = 'medium';
+    }
 
-    // 35% parks/open spaces, 65% tiny buildings
-    const isOpenSpace = Math.random() < 0.35;
+    // 15% parks/open spaces, 85% themed buildings
+    const isOpenSpace = Math.random() < 0.15;
+
+    // Themed building names from NEIGHBORHOOD_FILLERS
+    const fillerNames = NEIGHBORHOOD_FILLERS[neighborhood.id] || NEIGHBORHOOD_FILLERS.defi;
+    const nameIdx = (gx * 7 + gy * 13 + fillerCount) % fillerNames.length;
+    const fillerName = isOpenSpace ? 'Open Space' : fillerNames[nameIdx];
+
+    // Building type matches neighborhood character (not always 'residential')
+    const buildingType = isOpenSpace ? 'residential' : (FILLER_BUILDING_TYPES[neighborhood.id] || 'commercial');
+
+    // Sprite key: try district generic for medium, numbered variants for tiny
     let spriteKey;
     if (isOpenSpace) {
       spriteKey = OPEN_SPACE_SPRITES[(gx * 7 + gy * 3) % OPEN_SPACE_SPRITES.length];
+    } else if (sizeTier === 'medium') {
+      spriteKey = GENERIC_DISTRICT_SPRITES[neighborhood.id] || `${neighborhood.id}_medium_0`;
     } else {
       const variantIdx = (gx * 7 + gy * 13) % 8;
       spriteKey = `${neighborhood.id}_tiny_${variantIdx}`;
     }
 
+    // Tint derived from neighborhood color — each filler gets slight variation
     const nColor = neighborhood.color;
     const baseTint = hexToRgb(nColor);
     const boost = 30 + Math.floor(Math.random() * 30);
@@ -2051,26 +2154,34 @@ function initCity() {
     const building = {
       id: `filler-${gx}-${gy}`,
       gridX: gx, gridY: gy,
-      type: 'residential', tint,
+      type: buildingType, tint,
       txCount: 0, gasPrice: 0,
       spawnTime: Date.now() - Math.random() * 10000,
       isDamaged: false, damageTime: null,
       variant: Math.floor(Math.random() * 4),
+      buildingStyle: Math.floor(Math.random() * 4), // visual variant for procedural rendering
       protocol: null, permanent: false,
       activity: Math.random() * 0.15,
       sector: neighborhood.id,
       sprite: spriteKey,
+      fillerName,
       isSponsor: false, importanceScore: 0,
-      sizeTier, isOpenSpace,
+      sizeTier, isOpenSpace, scaleMod: 0.85,
     };
 
-    grid[cellIdx] = building;
+    // Mark footprint on grid
+    if (sizeTier === 'medium') {
+      markFootprint(gx, gy, building, sizeTier);
+    } else {
+      grid[cellIdx] = building;
+    }
     buildings.push(building);
     fillerCount++;
 
     // Mark buffer zone around this filler so next filler stays spaced
-    for (let dy = -FILLER_BUFFER; dy <= FILLER_BUFFER; dy++) {
-      for (let dx = -FILLER_BUFFER; dx <= FILLER_BUFFER; dx++) {
+    const bufferRadius = sizeTier === 'medium' ? 2 : FILLER_BUFFER;
+    for (let dy = -bufferRadius; dy <= bufferRadius; dy++) {
+      for (let dx = -bufferRadius; dx <= bufferRadius; dx++) {
         if (dx === 0 && dy === 0) continue;
         const fx = gx + dx, fy = gy + dy;
         if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {

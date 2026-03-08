@@ -400,7 +400,7 @@ function drawIsoBox(p, cx, cy, bh, tint, activity, windowMul, neighborhoodId, bu
 }
 
 // ── Sponsor-Specific Visual Effects ─────────────────────────────────
-function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale, blockData) {
+function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale, blockData, tokenPrices) {
   // Sponsor effects always visible — they're the main attraction
   // Scale detail level with zoom: full effects at 0.3+, simplified below
   const protocol = building.protocol;
@@ -769,15 +769,17 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale, 
     // ══════════════════════════════════════════════════════════════
     // ROW 1: Scrolling Ticker Tape
     // ══════════════════════════════════════════════════════════════
+    // Real token prices from CoinGecko (fallback to reasonable defaults)
+    const tp = tokenPrices || {};
     const tickerSymbols = [
-      { sym: 'AETH',   price: '1847.32', pct: '+2.41' },
-      { sym: 'ARB',    price: '1.23',    pct: '+5.17' },
-      { sym: 'GMX',    price: '42.89',   pct: '-1.33' },
-      { sym: 'MAGIC',  price: '0.87',    pct: '+0.92' },
-      { sym: 'RDNT',   price: '0.14',    pct: '-3.08' },
-      { sym: 'GNS',    price: '3.56',    pct: '+1.74' },
-      { sym: 'PENDLE', price: '5.21',    pct: '+8.05' },
-      { sym: 'GRAIL',  price: '2891.00', pct: '-0.67' },
+      { sym: 'ETH',    price: (tp.ETH?.price || 1847).toFixed(2),   pct: (tp.ETH?.change24h ?? 2.41).toFixed(2) },
+      { sym: 'ARB',    price: (tp.ARB?.price || 1.23).toFixed(2),    pct: (tp.ARB?.change24h ?? 5.17).toFixed(2) },
+      { sym: 'GMX',    price: (tp.GMX?.price || 42.89).toFixed(2),   pct: (tp.GMX?.change24h ?? -1.33).toFixed(2) },
+      { sym: 'MAGIC',  price: (tp.MAGIC?.price || 0.87).toFixed(2),  pct: (tp.MAGIC?.change24h ?? 0.92).toFixed(2) },
+      { sym: 'RDNT',   price: (tp.RDNT?.price || 0.14).toFixed(4),   pct: (tp.RDNT?.change24h ?? -3.08).toFixed(2) },
+      { sym: 'GNS',    price: (tp.GNS?.price || 3.56).toFixed(2),    pct: (tp.GNS?.change24h ?? 1.74).toFixed(2) },
+      { sym: 'PENDLE', price: (tp.PENDLE?.price || 5.21).toFixed(2),  pct: (tp.PENDLE?.change24h ?? 8.05).toFixed(2) },
+      { sym: 'GRAIL',  price: (tp.GRAIL?.price || 2891).toFixed(2),   pct: (tp.GRAIL?.change24h ?? -0.67).toFixed(2) },
     ];
 
     // Animate prices slightly so they feel alive
@@ -1058,6 +1060,20 @@ function drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale, 
     p.fill(148, 0, 211, 15 + Math.sin(fc * 0.035) * 8);
     p.noStroke();
     p.ellipse(cx, shieldCenterY, 55 * scale, 35 * scale);
+
+    // ── Ground-level FHE fog/mist (privacy shroud) ──
+    p.noStroke();
+    for (let fi = 0; fi < 12; fi++) {
+      const fogSeed = fi * 1337;
+      const fogDrift = Math.sin(fc * 0.006 + fogSeed * 0.01) * 20 * scale;
+      const fogX = cx + Math.cos(fogSeed) * 35 * scale + fogDrift;
+      const fogY = cy + Math.sin(fogSeed * 0.7) * 12 * scale + Math.sin(fc * 0.008 + fi) * 3;
+      const fogAlpha = 18 + Math.sin(fc * 0.012 + fi * 1.9) * 12;
+      const fogW = (18 + (fogSeed % 15)) * scale;
+      const fogH = (8 + (fogSeed % 6)) * scale;
+      p.fill(148, 0, 211, fogAlpha);
+      p.ellipse(fogX, fogY, fogW, fogH);
+    }
   }
 }
 
@@ -1261,6 +1277,109 @@ function getDayNight() {
   };
 }
 
+// ── Canvas HUD (drawn on canvas so NFT mints include HUD data) ──────
+function drawCanvasHUD(p, blockData, cityStats, events) {
+  if (!blockData) return;
+  const W = p.width;
+  const H = p.height;
+  const pad = 12;
+  const panelAlpha = 180;
+  const borderAlpha = 60;
+
+  p.textFont('monospace');
+  p.noStroke();
+
+  // ── Top-Left: ETH Price + Gas + Block ──
+  const tlW = 160, tlH = 58;
+  p.fill(8, 11, 20, panelAlpha);
+  p.stroke(201, 168, 76, borderAlpha);
+  p.strokeWeight(1);
+  p.rect(pad, pad, tlW, tlH, 2);
+  p.noStroke();
+
+  p.fill(138, 155, 181);
+  p.textSize(7);
+  p.textAlign(p.LEFT, p.TOP);
+  p.text('ETH PRICE', pad + 8, pad + 6);
+  p.fill(201, 168, 76);
+  p.textSize(14);
+  p.text(`$${(blockData.ethPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`, pad + 8, pad + 16);
+  p.fill(138, 155, 181);
+  p.textSize(7);
+  p.text(`GAS: ${(blockData.gasPrice || 0).toFixed(3)} gwei`, pad + 8, pad + 35);
+  p.text(`BLOCK: ${(blockData.blockNumber || 0).toLocaleString()}`, pad + 8, pad + 46);
+
+  // ── Top-Right: TX Count + Residents + Vehicles ──
+  const trW = 130, trH = 50;
+  const trX = W - pad - trW;
+  p.fill(8, 11, 20, panelAlpha);
+  p.stroke(201, 168, 76, borderAlpha);
+  p.strokeWeight(1);
+  p.rect(trX, pad, trW, trH, 2);
+  p.noStroke();
+
+  p.fill(138, 155, 181);
+  p.textSize(7);
+  p.textAlign(p.LEFT, p.TOP);
+  p.text('THIS BLOCK', trX + 8, pad + 6);
+  p.fill(18, 170, 255);
+  p.textSize(16);
+  p.text(`${blockData.transactionCount || 0} TXs`, trX + 8, pad + 16);
+  p.fill(138, 155, 181);
+  p.textSize(7);
+  p.text(`RES: ${cityStats?.activePedestrians || 0}  VEH: ${cityStats?.activeVehicles || 0}`, trX + 8, pad + 38);
+
+  // ── Bottom-Left: Market Sentiment ──
+  const blW = 140, blH = 36;
+  const blY = H - pad - blH;
+  p.fill(8, 11, 20, panelAlpha);
+  p.stroke(201, 168, 76, borderAlpha);
+  p.strokeWeight(1);
+  p.rect(pad, blY, blW, blH, 2);
+  p.noStroke();
+
+  const ethChg = blockData.ethPriceChange24h || 0;
+  const mood = ethChg >= 0 ? 'BULLISH' : 'BEARISH';
+  const moodColor = ethChg >= 0 ? [39, 174, 96] : [255, 51, 102];
+  p.fill(138, 155, 181);
+  p.textSize(7);
+  p.textAlign(p.LEFT, p.TOP);
+  p.text('MARKET', pad + 8, blY + 6);
+  p.fill(moodColor[0], moodColor[1], moodColor[2]);
+  p.textSize(11);
+  p.text(mood, pad + 8, blY + 16);
+
+  // ── Bottom-Right: Live Events (latest 3) ──
+  const evts = (events || []).slice(0, 3);
+  if (evts.length > 0) {
+    const brW = 180, brH = 10 + evts.length * 12;
+    const brX = W - pad - brW;
+    const brY = H - pad - brH;
+    p.fill(8, 11, 20, panelAlpha);
+    p.stroke(201, 168, 76, borderAlpha);
+    p.strokeWeight(1);
+    p.rect(brX, brY, brW, brH, 2);
+    p.noStroke();
+
+    p.textSize(7);
+    p.textAlign(p.LEFT, p.TOP);
+    for (let i = 0; i < evts.length; i++) {
+      const evt = evts[i];
+      const evtColors = {
+        LARGE_TX: [201, 168, 76], WHALE_ALERT: [255, 215, 0], GAS_SPIKE: [232, 135, 26],
+        SWAP_SURGE: [18, 170, 255], BRIDGE_ACTIVE: [0, 212, 170], DUNE_NFT: [255, 215, 0],
+        DUNE_WALLETS: [148, 0, 211], PROTOCOL: [39, 174, 96],
+      };
+      const c = evtColors[evt.type] || [138, 155, 181];
+      p.fill(c[0], c[1], c[2], 200 - i * 40);
+      const msg = (evt.message || evt.type || '').slice(0, 28);
+      p.text(msg, brX + 8, brY + 5 + i * 12);
+    }
+  }
+
+  p.textAlign(p.CENTER, p.CENTER); // reset
+}
+
 // ── Starfield ───────────────────────────────────────────────────────
 function createStars(width, height) {
   const stars = [];
@@ -1286,7 +1405,7 @@ function drawStars(p, stars, fc) {
 }
 
 // ── React Component ─────────────────────────────────────────────────
-const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats, onHoverBuilding, futures }, ref) {
+const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, globalFlash, weather, blockData, cityStats, onHoverBuilding, futures, events, tokenPrices, dune }, ref) {
   const containerRef = useRef(null);
   const p5Ref = useRef(null);
   const p5ReadyRef = useRef(false);
@@ -1333,6 +1452,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const cityStatsRef = useRef(cityStats);
   const onHoverBuildingRef = useRef(onHoverBuilding);
   const futuresRef = useRef(futures);
+  const eventsRef = useRef(events);
+  const tokenPricesRef = useRef(tokenPrices);
+  const duneRef = useRef(dune);
   const hoveredGridRef = useRef({ gx: -1, gy: -1 });
   buildingsRef.current = buildings;
   particlesRef.current = particles;
@@ -1342,6 +1464,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   cityStatsRef.current = cityStats;
   onHoverBuildingRef.current = onHoverBuilding;
   futuresRef.current = futures;
+  eventsRef.current = events;
+  tokenPricesRef.current = tokenPrices;
+  duneRef.current = dune;
 
   // Trigger block pulse on new block
   if (blockData?.blockNumber && blockData.blockNumber !== blockPulseRef.current.blockNumber) {
@@ -1966,7 +2091,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const pos = worldToScreen(building.gridX, building.gridY);
           const bh = BUILDING_HEIGHTS[building.type] || 80;
           const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const tierScale = td.spriteScale;
+          const tierScale = td.spriteScale * (building.scaleMod || 1);
 
           const sprite = getSprite(building.sprite);
 
@@ -2619,7 +2744,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             // ── Sponsor-specific effects ──
             if (building.isSponsor) {
-              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale, blockDataRef.current);
+              drawSponsorEffects(p, building, pos, bh, tierScale, fc, dn, scale, blockDataRef.current, tokenPricesRef.current);
             }
 
             // ── Data-driven visual effects ──
@@ -2753,6 +2878,51 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                 if (tPos.x > vpLeft - 100 && tPos.x < vpRight + 100 &&
                     tPos.y > vpTop - 100 && tPos.y < vpBottom + 100) {
                   currentParticles.spawnAmbient(tPos.x, tPos.y - 20, 'sparkles', [255, 215, 0]);
+                }
+              }
+            }
+          }
+
+          // ── Dune-driven visual effects ──
+          {
+            const dd = duneRef.current;
+            if (dd) {
+              // DEX volume → DeFi district neon glow (warm orange pulses)
+              if (dd.totalDexVolume24h > 0 && fc % 20 === 0) {
+                const volNorm = Math.min(dd.totalDexVolume24h / 1e9, 1); // normalize to $1B
+                const pulseCount = Math.ceil(volNorm * 5);
+                const defiCenter = worldToScreen(39, 15);
+                for (let vi = 0; vi < pulseCount; vi++) {
+                  const vx = defiCenter.x + (Math.random() - 0.5) * 180;
+                  const vy = defiCenter.y + (Math.random() - 0.5) * 90;
+                  currentParticles.spawnAmbient(vx, vy, 'golden_shimmer', [255, 140, 0]);
+                }
+              }
+
+              // NFT volume → NFT district color bursts (magenta)
+              if (dd.totalNftVolume24h > 0 && fc % 25 === 0) {
+                const nftNorm = Math.min(dd.totalNftVolume24h / 1e6, 1); // normalize to $1M
+                const nftCount = Math.ceil(nftNorm * 4);
+                const nftCenter = worldToScreen(55, 54);
+                for (let ni = 0; ni < nftCount; ni++) {
+                  const nx = nftCenter.x + (Math.random() - 0.5) * 160;
+                  const ny = nftCenter.y + (Math.random() - 0.5) * 80;
+                  currentParticles.spawnAmbient(nx, ny, 'sparkles', [255, 0, 200]);
+                }
+              }
+
+              // New wallets → pedestrians burst across city (green life sparks)
+              if (dd.newWallets24h > 100 && fc % 30 === 0) {
+                const walletNorm = Math.min(dd.newWallets24h / 5000, 1);
+                const sparkCount = Math.ceil(walletNorm * 3);
+                for (let wi = 0; wi < sparkCount; wi++) {
+                  const gx = 10 + Math.floor(Math.random() * 75);
+                  const gy = 10 + Math.floor(Math.random() * 56);
+                  const wPos = worldToScreen(gx, gy);
+                  if (wPos.x > vpLeft - 50 && wPos.x < vpRight + 50 &&
+                      wPos.y > vpTop - 50 && wPos.y < vpBottom + 50) {
+                    currentParticles.spawnAmbient(wPos.x, wPos.y - 10, 'sparkles', [0, 255, 120]);
+                  }
                 }
               }
             }
@@ -3027,6 +3197,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.rect(0, 0, p.width, p.height);
         }
 
+        // ── Canvas HUD Overlay (drawn on canvas so it appears in NFT mint) ──
+        drawCanvasHUD(p, blockDataRef.current, cityStatsRef.current, eventsRef.current);
+
         // ── Buffer rebuild check (async sprite loading) ──
         const spriteCount = spriteLoadedOkRef.current.size;
         if (spriteCount !== lastSpriteCountRef.current || needsBufferRebuildRef.current) {
@@ -3078,9 +3251,62 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
       };
 
       p.mouseReleased = (event) => {
+        const wasDrag = dragRef.current.active;
         // Always reset drag state fully (even if released outside canvas)
         dragRef.current = { active: false, potential: false, startX: 0, startY: 0, startCamX: 0, startCamY: 0 };
         if (containerRef.current) containerRef.current.style.cursor = 'grab';
+
+        // Tap-to-show tooltip (mobile): if no drag, run hit detection
+        if (!wasDrag && event && event.target && event.target.tagName === 'CANVAS') {
+          const gridCenter = worldToScreen(gridCenterGX, gridCenterGY);
+          const scale = scaleRef.current;
+          const cam = camRef.current;
+          const worldX = (p.mouseX - p.width / 2 - cam.x) / scale + gridCenter.x;
+          const worldY = (p.mouseY - p.height / 2 - cam.y) / scale + gridCenter.y;
+
+          const currentBuildings = buildingsRef.current;
+          if (!currentBuildings) return;
+
+          const sortedFTB = [...currentBuildings].sort((a, b) => {
+            const da = a.gridX + a.gridY;
+            const db = b.gridX + b.gridY;
+            return da !== db ? db - da : b.gridX - a.gridX;
+          });
+
+          let hit = null;
+          let hitDist = Infinity;
+          for (const b of sortedFTB) {
+            if (!b.protocol || !b.permanent) continue;
+            const sprite = getSprite(b.sprite);
+            const td = SIZE_TIERS[b.sizeTier || 'medium'] || SIZE_TIERS.medium;
+            const pos = worldToScreen(b.gridX, b.gridY);
+            let bx1, by1, bx2, by2;
+            if (sprite) {
+              const sw = sprite.width * td.spriteScale * 0.7;
+              const sh = sprite.height * td.spriteScale;
+              bx1 = pos.x - sw / 2;
+              by1 = pos.y + TILE_H / 2 - sh;
+              bx2 = pos.x + sw / 2;
+              by2 = pos.y + TILE_H / 2;
+            } else {
+              const [fw, fh] = td.gridFootprint;
+              const halfW = Math.floor(fw / 2);
+              bx1 = pos.x - halfW * TILE_W;
+              by1 = pos.y - 200;
+              bx2 = pos.x + halfW * TILE_W;
+              by2 = pos.y + TILE_H / 2;
+            }
+            if (worldX >= bx1 && worldX <= bx2 && worldY >= by1 && worldY <= by2) {
+              const dx = worldX - pos.x;
+              const dy = worldY - (pos.y - (by2 - by1) / 3);
+              const dist = dx * dx + dy * dy;
+              if (dist < hitDist) { hit = b; hitDist = dist; }
+            }
+          }
+          if (onHoverBuildingRef.current) {
+            onHoverBuildingRef.current(hit, p.mouseX, p.mouseY);
+          }
+        }
       };
 
       p.mouseWheel = (event) => {
