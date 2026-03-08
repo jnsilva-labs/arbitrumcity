@@ -36,13 +36,19 @@ export class ParticleSystem {
   }
 
   update() {
-    this.particles = this.particles.filter(p => p.life > 0);
-
-    for (const p of this.particles) {
+    let i = this.particles.length;
+    while (i--) {
+      const p = this.particles[i];
       p.x += p.vx;
       p.y += p.vy;
       p.vy += 0.15; // gravity
       p.life -= p.decay;
+
+      if (p.life <= 0) {
+        // Swap-remove for perf (matches updateAmbient pattern)
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
+      }
     }
   }
 

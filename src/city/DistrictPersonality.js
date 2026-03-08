@@ -224,7 +224,7 @@ export const DISTRICT_PERSONALITY = {
     vehicleSpeed: 0.8,
     hasVehicles: false,
     crowdMul: 1.3,
-    ambient: AMBIENT.SPARKLE,
+    ambient: AMBIENT.SPARKLES,
     ambientColor: [255, 100, 180],
     ambientRate: 4,
     lightR: 255, lightG: 120, lightB: 180,  // hot pink

@@ -190,13 +190,15 @@ class WeatherSystem {
       }
     }
 
-    // Update raindrops
-    for (let i = this.raindrops.length - 1; i >= 0; i--) {
+    // Update raindrops (swap-remove to avoid O(n^2) splice)
+    let i = this.raindrops.length;
+    while (i--) {
       const drop = this.raindrops[i];
       drop.y += drop.speed;
       drop.x += drop.wind;
       if (drop.y > canvasHeight + 20) {
-        this.raindrops.splice(i, 1);
+        this.raindrops[i] = this.raindrops[this.raindrops.length - 1];
+        this.raindrops.pop();
       }
     }
 

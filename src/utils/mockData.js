@@ -4,6 +4,8 @@
 let blockNumber = 280000000;
 let previousGas = 0.1;
 let storyIndex = 0;
+let mockEthPrice = 3200;       // Drifts realistically per beat
+let mockEthPrevPrice = 3200;
 
 // Known protocols on Arbitrum (used for tagging mock txs)
 const MOCK_PROTOCOLS = [
@@ -304,6 +306,13 @@ export function generateMockBlock() {
     beat.txCount * randomBetween(0.6, 0.85)
   );
 
+  // Drift ETH price realistically per beat (no sine waves)
+  // High activity → price up, low activity → price down, with random noise
+  mockEthPrevPrice = mockEthPrice;
+  const activitySignal = beat.txCount > 200 ? 1 : beat.txCount < 30 ? -1 : 0;
+  const drift = activitySignal * randomBetween(5, 40) + randomBetween(-15, 15);
+  mockEthPrice = Math.max(2500, Math.min(4500, mockEthPrice + drift));
+
   const blockData = {
     blockNumber,
     transactionCount: beat.txCount,
@@ -312,8 +321,9 @@ export function generateMockBlock() {
     protocolTxCounts,
     totalValue,
     contractInteractions,
-    ethPrice: 3200 + Math.sin(Date.now() * 0.0001) * 200, // oscillates around 3200
-    ethPriceChange: Math.sin(Date.now() * 0.0003) * 0.05,  // fractional: -0.05 to +0.05 (i.e. -5% to +5%)
+    ethPrice: mockEthPrice,
+    ethPriceChange: mockEthPrevPrice ? (mockEthPrice - mockEthPrevPrice) / mockEthPrevPrice : 0,
+    ethPriceChange24h: (mockEthPrice - 3200) / 3200 * 100, // % change from session start
   };
 
   // Generate mock recent transactions (notable ones)
@@ -450,4 +460,6 @@ export function resetMockData() {
   blockNumber = 280000000;
   previousGas = 0.1;
   storyIndex = 0;
+  mockEthPrice = 3200;
+  mockEthPrevPrice = 3200;
 }

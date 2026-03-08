@@ -8,19 +8,51 @@ export const GRID_COLS = 95;
 export const GRID_ROWS = 76;
 
 // Road hierarchy — SACRED, no buildings ever placed here
+// Derived dynamically from neighborhood boundaries by computeRoads()
 // Tier 1: Arterial avenues at district boundaries (major corridors)
-export const ARTERIAL_ROWS = new Set([15, 30, 45, 60]);  // Between row 1/2, 2/3, 3/4, 4/5 districts
-export const ARTERIAL_COLS = new Set([18, 36, 54, 75]);   // Between vertical district boundaries
+export let ARTERIAL_ROWS = new Set();
+export let ARTERIAL_COLS = new Set();
 
 // Tier 2: Collector streets within districts (subdivide into blocks)
-export const COLLECTOR_ROWS = new Set([7, 22, 37, 52, 67]);   // ~midpoint of each district row
-export const COLLECTOR_COLS = new Set([9, 27, 45, 63, 84]);    // ~midpoint of each district col pair
+export let COLLECTOR_ROWS = new Set();
+export let COLLECTOR_COLS = new Set();
 
 // Combined road sets for collision/placement
-export const ROAD_ROWS = new Set([...ARTERIAL_ROWS, ...COLLECTOR_ROWS]);
-export const ROAD_COLS = new Set([...ARTERIAL_COLS, ...COLLECTOR_COLS]);
+export let ROAD_ROWS = new Set();
+export let ROAD_COLS = new Set();
+
+// Building territory — computed AFTER all buildings are placed
+// Any road cell inside this set is "swallowed" by the building; roads route around it
+let _buildingTerritory = new Set();
+const TERRITORY_BUFFER = 2; // cells beyond each footprint edge that clear roads
+
+/**
+ * Compute territory for all placed buildings. Call AFTER placement is complete.
+ * Marks each building's footprint + TERRITORY_BUFFER cells as "building territory".
+ * isRoadCell() will return false for any cell in this territory.
+ */
+export function computeBuildingTerritory(buildings) {
+  _buildingTerritory = new Set();
+  for (const b of buildings) {
+    const tier = b.sizeTier || 'medium';
+    const td = SIZE_TIERS[tier] || SIZE_TIERS.medium;
+    const [fw, fh] = td.gridFootprint;
+    const halfW = Math.floor(fw / 2) + TERRITORY_BUFFER;
+    const halfH = Math.floor(fh / 2) + TERRITORY_BUFFER;
+    for (let dy = -halfH; dy <= halfH; dy++) {
+      for (let dx = -halfW; dx <= halfW; dx++) {
+        const fx = b.gridX + dx, fy = b.gridY + dy;
+        if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
+          _buildingTerritory.add(fy * GRID_COLS + fx);
+        }
+      }
+    }
+  }
+}
 
 export function isRoadCell(gx, gy) {
+  // Roads yield to buildings — territory cells are never road cells
+  if (_buildingTerritory.has(gy * GRID_COLS + gx)) return false;
   return ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
 }
 
@@ -41,8 +73,9 @@ function computeSidewalks(roadSet, maxVal) {
   for (const r of ROAD_COLS) sw.delete(r);
   return sw;
 }
-export const SIDEWALK_ROWS = computeSidewalks(ARTERIAL_ROWS, GRID_ROWS);
-export const SIDEWALK_COLS = computeSidewalks(ARTERIAL_COLS, GRID_COLS);
+// Sidewalk sets — recomputed dynamically after roads are derived from neighborhood bounds
+export let SIDEWALK_ROWS = new Set();
+export let SIDEWALK_COLS = new Set();
 
 export function isSidewalkCell(gx, gy) {
   const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
@@ -50,9 +83,10 @@ export function isSidewalkCell(gx, gy) {
 }
 
 // Footprint clearance — checks that the ENTIRE centered footprint is free of roads & other buildings
-// This replaces the old fixed-buffer isNearRoad approach with geometry-aware checking:
-// A mega building at (gx,gy) with footprint [5,5] checks 25 cells centered on anchor
-// If ANY cell in the footprint is a road cell or already occupied, the position is invalid
+// Footprint clearance: checks if the centered multi-cell footprint is free of OTHER buildings.
+// Roads are NOT checked here — buildings go first, roads adapt around them afterward.
+// After ALL buildings are placed, computeBuildingTerritory() marks exclusion zones,
+// and isRoadCell() automatically yields to those zones.
 export function isFootprintClear(gx, gy, tier) {
   const [fw, fh] = SIZE_TIERS[tier].gridFootprint;
   const halfW = Math.floor(fw / 2);
@@ -61,7 +95,6 @@ export function isFootprintClear(gx, gy, tier) {
     for (let dx = -halfW; dx <= halfW; dx++) {
       const fx = gx + dx, fy = gy + dy;
       if (fx < 0 || fx >= GRID_COLS || fy < 0 || fy >= GRID_ROWS) return false;
-      if (isRoadCell(fx, fy)) return false;
       if (grid[fy * GRID_COLS + fx]) return false;
     }
   }
@@ -98,26 +131,18 @@ export const BUILDING_HEIGHTS = {
   landmark: 200,
 };
 
-const BUILDING_TIERS = {
-  residential: 0,
-  commercial: 1,
-  office: 2,
-  skyscraper: 3,
-  landmark: 4,
-};
-
 // ── Metropolis Size Tiers ──
 // spriteScale = MULTIPLIER on native sprite dimensions
 // Manhattan constraint: sponsor base (96px) fits one city block (~448px)
 // gridFootprint = centered area marked as OCCUPIED after placement (prevents overlap)
-//   [5,5] = radius-2 from anchor, [3,3] = radius-1, [1,1] = anchor only
+//   [7,7] = radius-3 from anchor, [5,5] = radius-2, [3,3] = radius-1, [1,1] = anchor only
 // The footprint ensures no two buildings share the same cells AND no footprint cell is a road
 export const SIZE_TIERS = {
-  tiny:       { spriteScale: 3.8,  gridFootprint: [1, 1] },
-  medium:     { spriteScale: 4.69, gridFootprint: [3, 3] },
-  large:      { spriteScale: 5.70, gridFootprint: [3, 3] },
-  skyscraper: { spriteScale: 5.0,  gridFootprint: [3, 3] },
-  mega:       { spriteScale: 4.67, gridFootprint: [5, 5] },
+  tiny:       { spriteScale: 4.5,  gridFootprint: [1, 1] },   // ~144px visual — small fillers
+  medium:     { spriteScale: 5.0,  gridFootprint: [3, 3] },   // ~320px visual, 192px grid
+  large:      { spriteScale: 6.0,  gridFootprint: [5, 5] },   // ~384px visual, 320px grid
+  skyscraper: { spriteScale: 6.5,  gridFootprint: [5, 5] },   // ~416px visual, 320px grid
+  mega:       { spriteScale: 7.0,  gridFootprint: [7, 7] },   // ~672px visual, 448px grid — sponsors dominate
 };
 
 // Sponsor protocols — guaranteed prominence
@@ -155,16 +180,6 @@ export function updateTvlData(tvlMap) {
 export function updateTxVolume(protocolName, count) {
   liveTxVolume[protocolName] = (liveTxVolume[protocolName] || 0) + count;
 }
-
-// Generic building types for filling the city
-const FILLER_TYPES = [
-  { type: 'residential', sprite: null, sizeTier: 'tiny' },
-  { type: 'residential', sprite: null, sizeTier: 'tiny' },
-  { type: 'residential', sprite: null, sizeTier: 'tiny' },
-  { type: 'commercial', sprite: null, sizeTier: 'tiny' },
-  { type: 'commercial', sprite: null, sizeTier: 'medium' },
-  { type: 'residential', sprite: null, sizeTier: 'medium' },
-];
 
 // Architectural styles per neighborhood — affects procedural building rendering
 export const NEIGHBORHOOD_STYLES = {
@@ -328,41 +343,72 @@ export const DISTRICT_ZONING = {
 };
 
 // ---------------------------------------------------------------------------
-// Neighborhoods — twelve districts that partition the 75x60 grid
+// Dynamic neighborhood bounds computation
+// Sizes neighborhoods proportionally to protocol footprint area * densityMultiplier
+// ---------------------------------------------------------------------------
+
+// Map PROTOCOL_BUILDINGS sector values to neighborhood ids
+// PROTOCOL_BUILDINGS already use lowercase ids ('defi', 'lending', 'infra', 'perps', etc.)
+// but handle any capitalized forms from NEIGHBORHOODS.sector just in case
+const _sectorToId = {
+  'defi': 'defi', 'DeFi': 'defi',
+  'lending': 'lending', 'Lending': 'lending',
+  'derivatives': 'derivatives', 'Derivatives': 'derivatives',
+  'options': 'options', 'Options': 'options',
+  'yield': 'yield', 'Yield': 'yield',
+  'bridge': 'bridge', 'Bridge': 'bridge',
+  'gaming': 'gaming', 'Gaming': 'gaming',
+  'infra': 'infra', 'infrastructure': 'infra', 'Infrastructure': 'infra',
+  'rwa': 'rwa', 'RWA': 'rwa',
+  'governance': 'governance', 'Governance': 'governance',
+  'staking': 'staking', 'Staking': 'staking',
+  'aggregator': 'aggregator', 'Aggregator': 'aggregator',
+  'social': 'social', 'Social': 'social',
+  'ai': 'ai', 'AI': 'ai',
+  'perps': 'perps', 'perpetuals': 'perps', 'Perpetuals': 'perps',
+};
+
+// ---------------------------------------------------------------------------
+// Neighborhoods — fifteen districts that partition the 95x76 grid
+// Initial bounds are placeholders; dynamically recomputed after PROTOCOL_TIER_MAP
 // ---------------------------------------------------------------------------
 export const NEIGHBORHOODS = [
-  // Row 1 (y: 0-14)
-  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 17, y2: 14 }, color: '#12AAFF' },
-  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 18, y1: 0,  x2: 35, y2: 14 }, color: '#9B59B6' },
-  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 36, y1: 0,  x2: 53, y2: 14 }, color: '#FFCF46' },
-  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 54, y1: 0,  x2: 94, y2: 14 }, color: '#E74C3C' },
-  // Row 2 (y: 15-29)
-  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 15, x2: 17, y2: 29 }, color: '#2BC672' },
-  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 18, y1: 15, x2: 35, y2: 29 }, color: '#00D4FF' },
-  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 36, y1: 15, x2: 53, y2: 29 }, color: '#FF007A' },
-  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 54, y1: 15, x2: 94, y2: 29 }, color: '#9DCCED' },
-  // Row 3 (y: 30-44)
-  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 35, y2: 44 }, color: '#DAA520' },
-  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 36, y1: 30, x2: 94, y2: 44 }, color: '#213147' },
-  // Row 4 (y: 45-59)
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 35, y2: 59 }, color: '#4DA6FF' },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 36, y1: 45, x2: 94, y2: 59 }, color: '#FF9966' },
-  // Row 5 (y: 60-75) — southern expansion districts
-  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 0,  y1: 60, x2: 35, y2: 75 }, color: '#FF69B4' },
-  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 36, y1: 60, x2: 64, y2: 75 }, color: '#00E5CC' },
-  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 65, y1: 60, x2: 94, y2: 75 }, color: '#C490FF' },
+  // Row 0: financial core
+  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 23, y2: 14 }, color: '#12AAFF', densityMultiplier: 3 },
+  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 24, y1: 0,  x2: 47, y2: 14 }, color: '#9B59B6', densityMultiplier: 3 },
+  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 48, y1: 0,  x2: 70, y2: 14 }, color: '#FFCF46', densityMultiplier: 3 },
+  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 71, y1: 0,  x2: 94, y2: 14 }, color: '#E74C3C', densityMultiplier: 5 },
+  // Row 1: mixed use
+  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 15, x2: 23, y2: 29 }, color: '#2BC672', densityMultiplier: 4 },
+  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 24, y1: 15, x2: 47, y2: 29 }, color: '#00D4FF', densityMultiplier: 4 },
+  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 48, y1: 15, x2: 70, y2: 29 }, color: '#FF007A', densityMultiplier: 4 },
+  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 71, y1: 15, x2: 94, y2: 29 }, color: '#9DCCED', densityMultiplier: 4 },
+  // Row 2: institutional
+  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 47, y2: 44 }, color: '#DAA520', densityMultiplier: 4 },
+  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 48, y1: 30, x2: 94, y2: 44 }, color: '#213147', densityMultiplier: 5 },
+  // Row 3: staking + exchange
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 47, y2: 59 }, color: '#4DA6FF', densityMultiplier: 4 },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 48, y1: 45, x2: 94, y2: 59 }, color: '#FF9966', densityMultiplier: 4 },
+  // Row 4: southern expansion
+  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 0,  y1: 60, x2: 31, y2: 75 }, color: '#FF69B4', densityMultiplier: 5 },
+  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 32, y1: 60, x2: 63, y2: 75 }, color: '#00E5CC', densityMultiplier: 5 },
+  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 64, y1: 60, x2: 94, y2: 75 }, color: '#C490FF', densityMultiplier: 5 },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
 const _neighborhoodGrid = new Array(GRID_COLS * GRID_ROWS);
-for (const n of NEIGHBORHOODS) {
-  const { x1, y1, x2, y2 } = n.bounds;
-  for (let gy = y1; gy <= y2; gy++) {
-    for (let gx = x1; gx <= x2; gx++) {
-      _neighborhoodGrid[gy * GRID_COLS + gx] = n;
+function _rebuildNeighborhoodGrid() {
+  _neighborhoodGrid.fill(null);
+  for (const n of NEIGHBORHOODS) {
+    const { x1, y1, x2, y2 } = n.bounds;
+    for (let gy = y1; gy <= y2; gy++) {
+      for (let gx = x1; gx <= x2; gx++) {
+        _neighborhoodGrid[gy * GRID_COLS + gx] = n;
+      }
     }
   }
 }
+_rebuildNeighborhoodGrid();
 
 // Landmark open spaces — one per neighborhood, reserved for plazas/parks
 export const NEIGHBORHOOD_LANDMARKS = NEIGHBORHOODS.map(n => {
@@ -476,7 +522,7 @@ export const PROTOCOL_BUILDINGS = [
 
   // === SPONSOR LANDMARKS — Premium positions ===
   { protocol: 'Alchemy',         type: 'landmark', gridX: 69, gridY: 19, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
-  { protocol: 'Dune',            type: 'landmark', gridX: 57, gridY: 21, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
+  { protocol: 'Dune',            type: 'landmark', gridX: 90, gridY: 27, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
   { protocol: 'Robinhood Chain', type: 'landmark', gridX: 15, gridY: 38, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
   { protocol: 'Fhenix',          type: 'landmark', gridX: 69, gridY: 9,  tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
 
@@ -628,17 +674,8 @@ const GENERIC_DISTRICT_SPRITES = {
   perps: 'derivatives_generic',  // Perps uses derivatives generic (trading)
 };
 
-// Old building sprites — mixed into filler pool for skyline variety
-// These are TALL (building_skyscraper_a = 64×256px!) and add visual depth
-const OLD_FILLER_SPRITES = {
-  tiny: ['old_residential_a', 'old_residential_b'],
-  medium: ['old_commercial_a', 'old_commercial_b'],
-  large: ['old_office_a', 'old_office_b'],
-  skyscraper: ['old_skyscraper_a'],
-};
-
-// Generic fallback sprites for additional infill variety
-const GENERIC_FALLBACK_SPRITES = ['residential_a', 'commercial_a', 'office_a', 'skyscraper_a', 'damaged'];
+// Park / plaza / fountain sprites for open spaces between buildings
+const OPEN_SPACE_SPRITES = ['park_0', 'park_1', 'park_2', 'park_3'];
 
 // ---------------------------------------------------------------------------
 // State
@@ -695,8 +732,6 @@ export function updateTVL(tvlEstimate) {
   const avg = _tvlRolling.reduce((a, b) => a + b, 0) / _tvlRolling.length;
   _tvlHigh = tvlEstimate > avg;
 }
-
-export function isTVLHigh() { return _tvlHigh; }
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
@@ -827,13 +862,6 @@ export function getNeighborhoodStats() {
 // ---------------------------------------------------------------------------
 // Building type selection
 // ---------------------------------------------------------------------------
-function selectBuildingType(txCount) {
-  if (txCount <= 20) return 'residential';
-  if (txCount <= 100) return 'commercial';
-  if (txCount <= 500) return 'office';
-  return 'skyscraper';
-}
-
 // ---------------------------------------------------------------------------
 // Gas tint — Arbitrum brand colors
 // ---------------------------------------------------------------------------
@@ -847,72 +875,6 @@ function getGasTint(gasPrice) {
 // ---------------------------------------------------------------------------
 // Cell finding — organic growth
 // ---------------------------------------------------------------------------
-function findEmptyCell(targetNeighborhoodId) {
-  const empties = [];
-  const bounds = targetNeighborhoodId
-    ? NEIGHBORHOODS.find(n => n.id === targetNeighborhoodId)?.bounds
-    : null;
-
-  const x1 = bounds ? bounds.x1 : 0;
-  const y1 = bounds ? bounds.y1 : 0;
-  const x2 = bounds ? bounds.x2 : GRID_COLS - 1;
-  const y2 = bounds ? bounds.y2 : GRID_ROWS - 1;
-
-  for (let gy = y1; gy <= y2; gy++) {
-    for (let gx = x1; gx <= x2; gx++) {
-      if (!grid[gy * GRID_COLS + gx]) empties.push({ gx, gy });
-    }
-  }
-
-  if (empties.length === 0) return null;
-
-  const scored = empties.map(cell => {
-    let adjacency = 0;
-    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]];
-    for (const [dx, dy] of dirs) {
-      const nx = cell.gx + dx;
-      const ny = cell.gy + dy;
-      if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-        if (grid[ny * GRID_COLS + nx]) adjacency++;
-      }
-    }
-    return { ...cell, adjacency };
-  });
-
-  scored.sort((a, b) => b.adjacency - a.adjacency);
-  const topCount = Math.max(3, Math.ceil(scored.length * 0.2));
-  const candidates = scored.slice(0, topCount);
-  return candidates[Math.floor(Math.random() * candidates.length)];
-}
-
-function findNeighborhoodWithMostSpace() {
-  const stats = getNeighborhoodStats();
-  let bestId = null;
-  let bestEmpty = -1;
-  for (const n of NEIGHBORHOODS) {
-    if (stats[n.id].empty > bestEmpty) {
-      bestEmpty = stats[n.id].empty;
-      bestId = n.id;
-    }
-  }
-  return bestId;
-}
-
-function findWeakestBuilding(newType) {
-  const newTier = BUILDING_TIERS[newType];
-  let weakest = null;
-  let weakestTier = Infinity;
-  for (const b of buildings) {
-    if (b.permanent) continue;
-    const tier = BUILDING_TIERS[b.type];
-    if (tier < newTier && tier < weakestTier) {
-      weakestTier = tier;
-      weakest = b;
-    }
-  }
-  return weakest;
-}
-
 // ---------------------------------------------------------------------------
 // Activity decay
 // ---------------------------------------------------------------------------
@@ -1168,17 +1130,13 @@ function updatePedestrians(txCount) {
   });
 }
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
 // ---------------------------------------------------------------------------
 // Vehicle system
 // ---------------------------------------------------------------------------
 
-// Road arrays for indexed access (vehicles pick a specific road)
-const ROAD_ROW_ARR = [...ROAD_ROWS].sort((a, b) => a - b);
-const ROAD_COL_ARR = [...ROAD_COLS].sort((a, b) => a - b);
+// Road arrays for indexed access — recomputed after computeRoads()
+let ROAD_ROW_ARR = [];
+let ROAD_COL_ARR = [];
 
 // Map VEHICLE_TYPES by id for personality-based lookup
 const _vehTypeById = {};
@@ -1408,6 +1366,300 @@ const PROTOCOL_TIER_MAP = (() => {
 })();
 
 // ---------------------------------------------------------------------------
+// Deferred neighborhood bounds computation
+// Now that PROTOCOL_BUILDINGS, CAMPUS_BUILDINGS, and PROTOCOL_TIER_MAP are all defined,
+// compute the dynamic bounds and patch NEIGHBORHOODS in place.
+// ---------------------------------------------------------------------------
+
+/**
+ * Compute neighborhood bounds dynamically based on protocol footprint areas.
+ *
+ * 1. Groups protocols by sector -> neighborhood id
+ * 2. Sums footprint areas (from SIZE_TIERS via PROTOCOL_TIER_MAP) per neighborhood
+ * 3. Multiplies by densityMultiplier to get targetArea
+ * 4. Arranges neighborhoods in a 5-row geographic layout
+ * 5. Allocates column widths proportionally (min 8 cols each)
+ * 6. Allocates row heights proportionally (min 8 rows each)
+ * 7. Normalizes to fill exactly GRID_COLS x GRID_ROWS
+ *
+ * @returns {Object} Map of neighborhood id -> {x1, y1, x2, y2}
+ */
+function computeNeighborhoodBounds() {
+  // Step 1: Sum footprint areas per neighborhood id
+  const allIds = NEIGHBORHOODS.map(n => n.id);
+  const footprintAreas = {};
+  for (const id of allIds) {
+    footprintAreas[id] = 0;
+  }
+
+  // Count PROTOCOL_BUILDINGS footprints
+  for (const pb of PROTOCOL_BUILDINGS) {
+    const nhId = _sectorToId[pb.sector] || pb.sector;
+    if (!(nhId in footprintAreas)) continue;
+    // Look up size tier from PROTOCOL_TIER_MAP, else default to 'medium'
+    const tier = PROTOCOL_TIER_MAP[pb.protocol] || 'medium';
+    const tierData = SIZE_TIERS[tier] || SIZE_TIERS.medium;
+    const [fw, fh] = tierData.gridFootprint;
+    footprintAreas[nhId] += fw * fh;
+  }
+
+  // Also count CAMPUS_BUILDINGS footprints
+  for (const cb of CAMPUS_BUILDINGS) {
+    const nhId = _sectorToId[cb.sector] || cb.sector;
+    if (!(nhId in footprintAreas)) continue;
+    const tierData = SIZE_TIERS[cb.sizeTier] || SIZE_TIERS.medium;
+    const [fw, fh] = tierData.gridFootprint;
+    footprintAreas[nhId] += fw * fh;
+  }
+
+  // Step 2: Compute target areas (footprint * densityMultiplier)
+  // Ensure minimum base area so empty neighborhoods still get space
+  const densityByNhId = {};
+  for (const n of NEIGHBORHOODS) {
+    densityByNhId[n.id] = n.densityMultiplier || 1;
+  }
+  const targetAreas = {};
+  for (const id of allIds) {
+    const rawArea = footprintAreas[id] || 1;
+    targetAreas[id] = rawArea * (densityByNhId[id] || 1);
+  }
+
+  // Step 3: Geographic layout -- 5 rows preserving city planner logic
+  const rowLayout = [
+    ['defi', 'lending', 'derivatives', 'options'],        // Row 0: financial core
+    ['yield', 'bridge', 'gaming', 'infra'],                // Row 1: mixed use
+    ['rwa', 'governance'],                                  // Row 2: institutional
+    ['staking', 'aggregator'],                              // Row 3: staking + exchange
+    ['social', 'ai', 'perps'],                              // Row 4: southern expansion
+  ];
+
+  // Step 4: Compute proportional row heights
+  const rowTotalAreas = rowLayout.map(row =>
+    row.reduce((sum, id) => sum + targetAreas[id], 0)
+  );
+  const grandTotalArea = rowTotalAreas.reduce((a, b) => a + b, 0);
+
+  // Allocate row heights proportionally, with minimum 8
+  const MIN_DIM = 8;
+  const rawRowHeights = rowTotalAreas.map(area =>
+    Math.max(MIN_DIM, Math.round((area / grandTotalArea) * GRID_ROWS))
+  );
+
+  // Normalize row heights to sum to exactly GRID_ROWS
+  let heightSum = rawRowHeights.reduce((a, b) => a + b, 0);
+  let diff = GRID_ROWS - heightSum;
+  while (diff !== 0) {
+    let bestIdx = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < rawRowHeights.length; i++) {
+      const ideal = (rowTotalAreas[i] / grandTotalArea) * GRID_ROWS;
+      const score = diff > 0
+        ? (ideal - rawRowHeights[i])
+        : (rawRowHeights[i] - ideal);
+      if (score > bestScore && (diff > 0 || rawRowHeights[i] > MIN_DIM)) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    rawRowHeights[bestIdx] += diff > 0 ? 1 : -1;
+    diff += diff > 0 ? -1 : 1;
+  }
+
+  // Step 5: For each row, allocate column widths proportionally
+  const boundsMap = {};
+  let currentY = 0;
+
+  for (let ri = 0; ri < rowLayout.length; ri++) {
+    const row = rowLayout[ri];
+    const rowHeight = rawRowHeights[ri];
+    const rowArea = rowTotalAreas[ri];
+
+    const rawColWidths = row.map(id =>
+      Math.max(MIN_DIM, Math.round((targetAreas[id] / rowArea) * GRID_COLS))
+    );
+
+    // Normalize column widths to sum to exactly GRID_COLS
+    let colSum = rawColWidths.reduce((a, b) => a + b, 0);
+    let colDiff = GRID_COLS - colSum;
+    while (colDiff !== 0) {
+      let bestIdx = 0;
+      let bestScore = -Infinity;
+      for (let ci = 0; ci < rawColWidths.length; ci++) {
+        const ideal = (targetAreas[row[ci]] / rowArea) * GRID_COLS;
+        const score = colDiff > 0
+          ? (ideal - rawColWidths[ci])
+          : (rawColWidths[ci] - ideal);
+        if (score > bestScore && (colDiff > 0 || rawColWidths[ci] > MIN_DIM)) {
+          bestScore = score;
+          bestIdx = ci;
+        }
+      }
+      rawColWidths[bestIdx] += colDiff > 0 ? 1 : -1;
+      colDiff += colDiff > 0 ? -1 : 1;
+    }
+
+    // Assign bounds
+    let currentX = 0;
+    for (let ci = 0; ci < row.length; ci++) {
+      const id = row[ci];
+      const w = rawColWidths[ci];
+      boundsMap[id] = {
+        x1: currentX,
+        y1: currentY,
+        x2: currentX + w - 1,
+        y2: currentY + rowHeight - 1,
+      };
+      currentX += w;
+    }
+
+    currentY += rowHeight;
+  }
+
+  return boundsMap;
+}
+
+// ---------------------------------------------------------------------------
+// Derive road positions from neighborhood boundaries
+// ---------------------------------------------------------------------------
+
+/**
+ * Compute road positions dynamically from neighborhood boundary lines.
+ *
+ * 1. Arterial roads sit on the seams between neighborhoods:
+ *    - Horizontal arterials at y2 + 1 (bottom boundary of each neighborhood)
+ *    - Vertical arterials at x2 + 1 (right boundary of each neighborhood)
+ *    - Deduplicated and clamped to grid bounds
+ *
+ * 2. Collector roads run through neighborhood midpoints:
+ *    - Only placed in neighborhoods > 12 cells in that dimension
+ *    - Excluded if they coincide with an arterial
+ *
+ * 3. Combined sets: ROAD_ROWS = arterials ∪ collectors (likewise for cols)
+ *
+ * @param {Object} boundsMap - Map of neighborhood id -> {x1, y1, x2, y2}
+ * @returns {Object} { arterialRows, arterialCols, collectorRows, collectorCols, roadRows, roadCols } as Sets
+ */
+function computeRoads(boundsMap) {
+  const MIN_ROAD_DISTANCE = 4; // Minimum cells between any two roads
+  const MIN_NH_SIZE_FOR_COLLECTOR = 16; // Neighborhood must be >= 16 cells in a dimension to get a collector
+
+  const arterialRows = new Set();
+  const arterialCols = new Set();
+
+  // --- Pass 1: Compute all arterials (boundary seam lines) ---
+  for (const id of Object.keys(boundsMap)) {
+    const { x1, y1, x2, y2 } = boundsMap[id];
+
+    const hArterial = y2 + 1;
+    if (hArterial < GRID_ROWS) arterialRows.add(hArterial);
+
+    const vArterial = x2 + 1;
+    if (vArterial < GRID_COLS) arterialCols.add(vArterial);
+  }
+
+  // --- Pass 2: Compute candidate collectors, then filter by minimum distance ---
+  const candidateCollectorRows = [];
+  const candidateCollectorCols = [];
+
+  for (const id of Object.keys(boundsMap)) {
+    const { x1, y1, x2, y2 } = boundsMap[id];
+    const nhWidth  = x2 - x1 + 1;
+    const nhHeight = y2 - y1 + 1;
+
+    if (nhHeight >= MIN_NH_SIZE_FOR_COLLECTOR) {
+      const midY = Math.floor((y1 + y2) / 2);
+      if (!arterialRows.has(midY)) candidateCollectorRows.push(midY);
+    }
+
+    if (nhWidth >= MIN_NH_SIZE_FOR_COLLECTOR) {
+      const midX = Math.floor((x1 + x2) / 2);
+      if (!arterialCols.has(midX)) candidateCollectorCols.push(midX);
+    }
+  }
+
+  // Filter collectors — must be at least MIN_ROAD_DISTANCE from any existing road
+  const collectorRows = new Set();
+  for (const cr of candidateCollectorRows) {
+    const tooClose = [...arterialRows, ...collectorRows].some(r => Math.abs(r - cr) < MIN_ROAD_DISTANCE);
+    if (!tooClose) collectorRows.add(cr);
+  }
+
+  const collectorCols = new Set();
+  for (const cc of candidateCollectorCols) {
+    const tooClose = [...arterialCols, ...collectorCols].some(c => Math.abs(c - cc) < MIN_ROAD_DISTANCE);
+    if (!tooClose) collectorCols.add(cc);
+  }
+
+  // Build combined sets
+  const roadRows = new Set([...arterialRows, ...collectorRows]);
+  const roadCols = new Set([...arterialCols, ...collectorCols]);
+
+  // Log road coverage percentage
+  const totalCells = GRID_COLS * GRID_ROWS;
+  const roadCells = roadRows.size * GRID_COLS + roadCols.size * GRID_ROWS - roadRows.size * roadCols.size;
+  const roadPct = ((roadCells / totalCells) * 100).toFixed(1);
+  console.log(`[CityEngine] Road coverage: ${roadCells}/${totalCells} cells = ${roadPct}% (target: 18-22%)`);
+
+  return { arterialRows, arterialCols, collectorRows, collectorCols, roadRows, roadCols };
+}
+
+// Compute bounds and patch NEIGHBORHOODS in place
+const _computedBounds = computeNeighborhoodBounds();
+for (const n of NEIGHBORHOODS) {
+  if (_computedBounds[n.id]) {
+    n.bounds = _computedBounds[n.id];
+  }
+}
+
+// Rebuild neighborhood grid with new bounds
+_rebuildNeighborhoodGrid();
+
+// Derive road positions from the computed neighborhood boundaries
+const _roads = computeRoads(_computedBounds);
+ARTERIAL_ROWS  = _roads.arterialRows;
+ARTERIAL_COLS  = _roads.arterialCols;
+COLLECTOR_ROWS = _roads.collectorRows;
+COLLECTOR_COLS = _roads.collectorCols;
+ROAD_ROWS      = _roads.roadRows;
+ROAD_COLS      = _roads.roadCols;
+
+// Recompute sidewalks now that road positions are final
+SIDEWALK_ROWS = computeSidewalks(ARTERIAL_ROWS, GRID_ROWS);
+SIDEWALK_COLS = computeSidewalks(ARTERIAL_COLS, GRID_COLS);
+
+// Recompute sorted road arrays for vehicle system (indexed access)
+ROAD_ROW_ARR = [...ROAD_ROWS].sort((a, b) => a - b);
+ROAD_COL_ARR = [...ROAD_COLS].sort((a, b) => a - b);
+
+// Recompute NEIGHBORHOOD_LANDMARKS positions with updated bounds
+for (const lm of NEIGHBORHOOD_LANDMARKS) {
+  const nh = NEIGHBORHOODS.find(n => n.id === lm.neighborhoodId);
+  if (nh) {
+    lm.cx = Math.floor((nh.bounds.x1 + nh.bounds.x2) / 2);
+    lm.cy = Math.floor((nh.bounds.y1 + nh.bounds.y2) / 2);
+  }
+}
+
+// Verification log -- print computed bounds and areas
+console.log('[CityEngine] Dynamic neighborhood bounds:');
+for (const n of NEIGHBORHOODS) {
+  const { x1, y1, x2, y2 } = n.bounds;
+  const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+  console.log(`  ${n.id}: (${x1},${y1})-(${x2},${y2}) = ${area} cells`);
+}
+
+// Verification log -- print computed road positions
+console.log('[CityEngine] Derived road positions from neighborhood bounds:');
+console.log(`  Arterial rows (${ARTERIAL_ROWS.size}): [${[...ARTERIAL_ROWS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Arterial cols (${ARTERIAL_COLS.size}): [${[...ARTERIAL_COLS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Collector rows (${COLLECTOR_ROWS.size}): [${[...COLLECTOR_ROWS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Collector cols (${COLLECTOR_COLS.size}): [${[...COLLECTOR_COLS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Total road rows (${ROAD_ROWS.size}): [${[...ROAD_ROWS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Total road cols (${ROAD_COLS.size}): [${[...ROAD_COLS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Sidewalk rows (${SIDEWALK_ROWS.size}): [${[...SIDEWALK_ROWS].sort((a,b) => a-b).join(', ')}]`);
+console.log(`  Sidewalk cols (${SIDEWALK_COLS.size}): [${[...SIDEWALK_COLS].sort((a,b) => a-b).join(', ')}]`);
+
+// ---------------------------------------------------------------------------
 // Importance scoring & tier assignment
 // ---------------------------------------------------------------------------
 
@@ -1415,11 +1667,6 @@ function calculateImportanceScore(protocolName, isSponsor) {
   // Simplified — score is now just for data-driven effects, not tier assignment
   const tvl = liveTvlData[protocolName] || DEFAULT_TVL[protocolName] || 10;
   return Math.min(tvl / 2000, 1);
-}
-
-function assignTier(score, protocolName, isSponsor) {
-  // Rank-based: ignore score, use precomputed map
-  return PROTOCOL_TIER_MAP[protocolName] || 'medium';
 }
 
 function recalculateTiers() {
@@ -1553,21 +1800,20 @@ function hasAdjacentResidential(gx, gy) {
 // Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
-  // Generous spacing — city planner approach: maximize breathing room
-  // These are MANHATTAN distances between building centers
-  // Must be > sum of both buildings' visual half-widths to prevent visual overlap
-  const TIER_MIN_SPACING = { mega: 12, skyscraper: 9, large: 7, medium: 5, tiny: 3 };
+  // Minimal additional spacing — the large gridFootprints already provide breathing room
+  // These are the minimum additional gap (in cells) between footprint edges
+  // With larger gridFootprints (mega=7x7, skyscraper/large=5x5), the footprint itself
+  // provides visual spacing. Only 1 additional cell gap needed between footprint edges.
+  const TIER_MIN_SPACING = { mega: 1, skyscraper: 1, large: 1, medium: 1, tiny: 0 };
 
   // Track placed protocol positions for spacing enforcement
   const placedProtocols = []; // { gx, gy, tier }
 
   // Get neighborhood bounds for a sector name
   function getNeighborhoodBounds(sector) {
-    const aliases = { perps: 'derivatives', social: 'governance', ai: 'infra' };
-    const sectorId = sector?.toLowerCase();
+    const nhId = _sectorToId[sector] || sector?.toLowerCase();
     const nh = NEIGHBORHOODS.find(n =>
-      n.id === sectorId || n.sector.toLowerCase() === sectorId ||
-      n.id === aliases[sectorId]
+      n.id === nhId || n.sector.toLowerCase() === (sector || '').toLowerCase()
     );
     return nh ? nh.bounds : null;
   }
@@ -1579,16 +1825,27 @@ function initCity() {
   }
 
   function findSpacedCell(startGx, startGy, tier, sector) {
-    const minDist = TIER_MIN_SPACING[tier] || 2;
+    const minDist = TIER_MIN_SPACING[tier] ?? 0;
     const bounds = getNeighborhoodBounds(sector);
 
-    // Calculate min distance from already-placed buildings
+    // Calculate min edge-to-edge gap from already-placed buildings
+    // With large footprints, we measure gap between footprint edges, not center distance
+    const [curFw, curFh] = SIZE_TIERS[tier].gridFootprint;
+    const curHalfW = Math.floor(curFw / 2);
+    const curHalfH = Math.floor(curFh / 2);
     const isTooClose = (cx, cy) => {
       for (const placed of placedProtocols) {
-        const placedMinDist = TIER_MIN_SPACING[placed.tier] || 2;
-        const requiredDist = Math.max(minDist, placedMinDist);
-        const dist = Math.abs(cx - placed.gx) + Math.abs(cy - placed.gy); // Manhattan
-        if (dist < requiredDist) return true;
+        const placedMinDist = TIER_MIN_SPACING[placed.tier] || 0;
+        const requiredGap = Math.max(minDist, placedMinDist);
+        const [pfw, pfh] = SIZE_TIERS[placed.tier].gridFootprint;
+        const pHalfW = Math.floor(pfw / 2);
+        const pHalfH = Math.floor(pfh / 2);
+        // Edge-to-edge gap on each axis (Chebyshev-style)
+        const gapX = Math.abs(cx - placed.gx) - curHalfW - pHalfW;
+        const gapY = Math.abs(cy - placed.gy) - curHalfH - pHalfH;
+        // If either axis gap is negative, footprints overlap (isFootprintClear handles this)
+        // Check if the minimum edge gap in both axes is less than required
+        if (gapX < requiredGap && gapY < requiredGap) return true;
       }
       return false;
     };
@@ -1650,6 +1907,19 @@ function initCity() {
 
     // Last resort: find nearest cell with clear footprint
     return findNearestValidCell(startGx, startGy, tier);
+  }
+
+  // Phase 0: Recenter protocol buildings to the center of their computed neighborhood
+  // The placement engine (findSpacedCell) will find valid cells from these center coordinates
+  // SKIP sponsors — they have handpicked positions that must be respected
+  for (const pb of PROTOCOL_BUILDINGS) {
+    if (pb.isSponsor) continue; // Sponsors keep their hardcoded positions
+    const nhId = _sectorToId[pb.sector] || pb.sector;
+    const hood = NEIGHBORHOODS.find(n => n.id === nhId);
+    if (hood) {
+      pb.gridX = Math.floor((hood.bounds.x1 + hood.bounds.x2) / 2);
+      pb.gridY = Math.floor((hood.bounds.y1 + hood.bounds.y2) / 2);
+    }
   }
 
   // Phase 1: Place all protocol buildings (sponsors first for priority)
@@ -1832,296 +2102,99 @@ function initCity() {
     return dA - dB;
   });
 
-  const MAX_FILLERS = 0;  // Phase 1: protocols only — no fillers until scale approved
+  // ── SPACED FILLERS: every protocol gets a buffer zone ──
+  // The city should BREATHE. Protocols are landmarks with clear space around them.
+  // Fillers go in the gaps BETWEEN protocol clusters, not jammed up against them.
+
+  // Step 1: Build a "no-filler zone" around every protocol building
+  const PROTOCOL_BUFFER = 4;  // 4 cells of clear space around every protocol
+  const SPONSOR_BUFFER = 6;   // 6 cells around sponsors
+  const noFillerZone = new Set();
+  for (const b of buildings) {
+    if (!b.protocol) continue; // only protocol buildings get buffers
+    const buffer = b.isSponsor ? SPONSOR_BUFFER : PROTOCOL_BUFFER;
+    const tier = b.sizeTier || 'medium';
+    const td = SIZE_TIERS[tier] || SIZE_TIERS.medium;
+    const [fw, fh] = td.gridFootprint;
+    const halfW = Math.floor(fw / 2) + buffer;
+    const halfH = Math.floor(fh / 2) + buffer;
+    for (let dy = -halfH; dy <= halfH; dy++) {
+      for (let dx = -halfW; dx <= halfW; dx++) {
+        const fx = b.gridX + dx, fy = b.gridY + dy;
+        if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
+          noFillerZone.add(fy * GRID_COLS + fx);
+        }
+      }
+    }
+  }
+
+  // Step 2: Place fillers with spacing — each filler buffers 2 cells around itself
+  const MAX_FILLERS = 150;
+  const FILLER_BUFFER = 2; // 2 cells between each filler
   let fillerCount = 0;
-  const tierVariantCounts = { tiny: 8, medium: 6, large: 4, skyscraper: 4, mega: 4 };
-  const usedSpritesNearby = new Map();  // Track sprites to prevent adjacent duplicates
 
   for (const cell of validFillerCells) {
     if (fillerCount >= MAX_FILLERS) break;
     const { gx, gy } = cell;
+    const cellIdx = gy * GRID_COLS + gx;
 
-    // Skip cells already occupied by multi-cell footprints
-    if (grid[gy * GRID_COLS + gx]) continue;
-
-    // Sponsor prominence: no large/skyscraper fillers directly adjacent to sponsors
-    // Small fillers OK — they frame the sponsor like an urban plaza
-    let adjacentSponsor = false;
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = gx + dx, ny = gy + dy;
-        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-          const nb = grid[ny * GRID_COLS + nx];
-          if (nb && nb.isSponsor) { adjacentSponsor = true; break; }
-        }
-      }
-      if (adjacentSponsor) break;
-    }
+    if (grid[cellIdx]) continue;
+    if (noFillerZone.has(cellIdx)) continue; // respect protocol + filler buffers
 
     const neighborhood = getNeighborhoodForCell(gx, gy);
     if (!neighborhood) continue;
 
-    const zoning = DISTRICT_ZONING[neighborhood.id];
-    if (!zoning) continue;
+    const sizeTier = 'tiny';
 
-    // Determine building type from plot position + zoning
-    const plotPos = getPlotPosition(gx, gy);
-    let preferredType;
-    if (plotPos === 'corner') preferredType = zoning.cornerPreference;
-    else if (plotPos === 'edge') preferredType = zoning.edgePreference;
-    else preferredType = zoning.interiorPreference;
-
-    // Determine size tier from zoning weights — varied heights create skyline
-    const roll = Math.random();
-    let cumulative = 0;
-    let sizeTier = 'tiny';
-    for (const [tier, weight] of Object.entries(zoning.sizeWeights)) {
-      cumulative += weight;
-      if (roll < cumulative) { sizeTier = tier; break; }
-    }
-
-    // Apply skyline gradient constraint
-    sizeTier = clampTierToSkyline(sizeTier, gx, gy);
-
-    // Sponsor prominence: cap fillers near sponsors so sponsors tower above
-    if (adjacentSponsor && (sizeTier === 'mega' || sizeTier === 'skyscraper' || sizeTier === 'large')) {
-      sizeTier = 'medium';  // Small shops frame the sponsor like an urban plaza
-    }
-
-    // Map size tier to building type
-    let type = preferredType;
-    if (sizeTier === 'skyscraper') type = 'skyscraper';
-    else if (sizeTier === 'large') type = 'office';
-    else if (sizeTier === 'tiny') type = 'residential';
-
-    // Enforce zoning: if type not allowed, pick closest allowed type
-    if (!zoning.allowedTypes.includes(type)) {
-      type = zoning.allowedTypes[0];
-    }
-
-    // Use centered footprint clearance — checks ALL cells in the building's footprint
-    // against roads, sidewalks, occupied cells, and reserved cells
-    if (sizeTier === 'mega' || sizeTier === 'skyscraper' || sizeTier === 'large' || sizeTier === 'medium') {
-      if (!isFootprintClear(gx, gy, sizeTier)) {
-        // Downgrade: mega→skyscraper→large→medium→tiny
-        if (sizeTier === 'mega') {
-          sizeTier = 'skyscraper'; type = 'skyscraper';
-          if (!isFootprintClear(gx, gy, sizeTier)) {
-            sizeTier = 'large'; type = 'office';
-            if (!isFootprintClear(gx, gy, sizeTier)) {
-              sizeTier = 'medium'; type = 'commercial';
-              if (!isFootprintClear(gx, gy, sizeTier)) {
-                sizeTier = 'tiny'; type = 'residential';
-              }
-            }
-          }
-        } else if (sizeTier === 'skyscraper') {
-          sizeTier = 'large'; type = 'office';
-          if (!isFootprintClear(gx, gy, sizeTier)) {
-            sizeTier = 'medium'; type = 'commercial';
-            if (!isFootprintClear(gx, gy, sizeTier)) {
-              sizeTier = 'tiny'; type = 'residential';
-            }
-          }
-        } else if (sizeTier === 'large') {
-          sizeTier = 'medium'; type = 'commercial';
-          if (!isFootprintClear(gx, gy, sizeTier)) {
-            sizeTier = 'tiny'; type = 'residential';
-          }
-        } else {
-          sizeTier = 'tiny'; type = 'residential';
-        }
-      }
-    }
-
-    // Select sprite: maximize variety — no two adjacent buildings share same sprite
-    // Mix in generic district sprites, old building sprites, and neighborhood variants
-    const variantCount = tierVariantCounts[sizeTier] || 8;
-    // Check actual neighboring cells (not grid chunks) for used sprites
-    const usedNearby = new Set();
-    for (let dx = -2; dx <= 2; dx++) {
-      for (let dy = -2; dy <= 2; dy++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = gx + dx, ny = gy + dy;
-        if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-          const neighbor = grid[ny * GRID_COLS + nx];
-          if (neighbor && neighbor.sprite) usedNearby.add(neighbor.sprite);
-        }
-      }
-    }
-
-    // Sprite selection: 10% generic district, 12% old building, 78% neighborhood variant
-    const spriteRoll = Math.random();
+    // 35% parks/open spaces, 65% tiny buildings
+    const isOpenSpace = Math.random() < 0.35;
     let spriteKey;
-
-    if (spriteRoll < 0.10 && GENERIC_DISTRICT_SPRITES[neighborhood.id]) {
-      // Use generic district sprite (e.g., bridge_generic, derivatives_generic)
-      spriteKey = GENERIC_DISTRICT_SPRITES[neighborhood.id];
-    } else if (spriteRoll < 0.22 && OLD_FILLER_SPRITES[sizeTier]) {
-      // Use old building sprite — tall originals add skyline depth
-      const oldPool = OLD_FILLER_SPRITES[sizeTier];
-      const oldIdx = (gx * 11 + gy * 7) % oldPool.length;
-      spriteKey = oldPool[oldIdx];
+    if (isOpenSpace) {
+      spriteKey = OPEN_SPACE_SPRITES[(gx * 7 + gy * 3) % OPEN_SPACE_SPRITES.length];
     } else {
-      // Standard neighborhood variant
-      const positionSeed = (gx * 7 + gy * 13) % variantCount;
-      let variantIdx = positionSeed;
-      for (let attempt = 0; attempt < variantCount; attempt++) {
-        const candidate = (positionSeed + attempt) % variantCount;
-        const candidateKey = `${neighborhood.id}_${sizeTier}_${candidate}`;
-        if (!usedNearby.has(candidateKey)) {
-          variantIdx = candidate;
-          break;
-        }
-      }
-      spriteKey = `${neighborhood.id}_${sizeTier}_${variantIdx}`;
+      const variantIdx = (gx * 7 + gy * 13) % 8;
+      spriteKey = `${neighborhood.id}_tiny_${variantIdx}`;
     }
 
     const nColor = neighborhood.color;
     const baseTint = hexToRgb(nColor);
-    // Wide color variance + brightness boost so fillers aren't monotone dark
-    const brightnessBoost = 30 + Math.floor(Math.random() * 30); // +30 to +60
-    const tint = baseTint.map(c => Math.max(40, Math.min(255, c + brightnessBoost + Math.floor(Math.random() * 50 - 25))));
+    const boost = 30 + Math.floor(Math.random() * 30);
+    const tint = baseTint.map(c => Math.max(40, Math.min(255, c + boost + Math.floor(Math.random() * 50 - 25))));
 
     const building = {
       id: `filler-${gx}-${gy}`,
-      gridX: gx,
-      gridY: gy,
-      type,
-      tint,
-      txCount: 0,
-      gasPrice: 0,
+      gridX: gx, gridY: gy,
+      type: 'residential', tint,
+      txCount: 0, gasPrice: 0,
       spawnTime: Date.now() - Math.random() * 10000,
-      isDamaged: false,
-      damageTime: null,
+      isDamaged: false, damageTime: null,
       variant: Math.floor(Math.random() * 4),
-      protocol: null,
-      permanent: false,
+      protocol: null, permanent: false,
       activity: Math.random() * 0.15,
       sector: neighborhood.id,
       sprite: spriteKey,
-      isSponsor: false,
-      importanceScore: 0,
-      sizeTier,
+      isSponsor: false, importanceScore: 0,
+      sizeTier, isOpenSpace,
     };
 
-    // Mark centered footprint as occupied
-    markFootprint(gx, gy, building, sizeTier);
-
+    grid[cellIdx] = building;
     buildings.push(building);
     fillerCount++;
-  }
 
-  // Phase 4: Light infill — small shops and row houses in remaining gaps
-  // Phase 1: disabled until scale approved
-  const MAX_INFILL = 0;
-  let infillCount = 0;
-  for (let gy = 0; gy < GRID_ROWS; gy++) {
-    for (let gx = 0; gx < GRID_COLS; gx++) {
-      if (infillCount >= MAX_INFILL) break;
-      const cellIdx = gy * GRID_COLS + gx;
-      if (grid[cellIdx]) continue;
-      if (isRoadCell(gx, gy)) continue;
-
-      const neighborhood = getNeighborhoodForCell(gx, gy);
-      if (!neighborhood) continue;
-
-      // Dense packing: infill everywhere — protocol buildings are already tall enough to stand out
-
-      const zoning = DISTRICT_ZONING[neighborhood.id];
-      if (!zoning) continue;
-
-      const infillType = zoning.allowedTypes.includes('residential') ? 'residential' : zoning.allowedTypes[0];
-      const nColor = neighborhood.color;
-      const baseTint = hexToRgb(nColor);
-      const infillBoost = 20 + Math.floor(Math.random() * 40);
-      const tint = baseTint.map(c => Math.max(40, Math.min(255, c + infillBoost + Math.floor(Math.random() * 50 - 25))));
-      // 20% chance of medium-sized infill for variety
-      const useMedium = (gx + gy) % 5 === 0;
-      const infillTier = useMedium ? 'medium' : 'tiny';
-      const infillVariantCount = useMedium ? 6 : 8;
-      const variantIdx = (gx * 11 + gy * 17) % infillVariantCount;
-
-      // Infill sprite: 8% generic fallback, 10% old building, 82% standard
-      const infillSpriteRoll = Math.random();
-      let infillSprite;
-      if (infillSpriteRoll < 0.08) {
-        // Generic fallback (residential_a, commercial_a, office_a, etc.)
-        infillSprite = GENERIC_FALLBACK_SPRITES[(gx * 3 + gy * 5) % GENERIC_FALLBACK_SPRITES.length];
-      } else if (infillSpriteRoll < 0.18 && OLD_FILLER_SPRITES[infillTier]) {
-        // Old building sprite for variety
-        const pool = OLD_FILLER_SPRITES[infillTier];
-        infillSprite = pool[(gx * 7 + gy * 3) % pool.length];
-      } else {
-        infillSprite = `${neighborhood.id}_${infillTier}_${variantIdx}`;
-      }
-
-      const building = {
-        id: `infill-${gx}-${gy}`,
-        gridX: gx,
-        gridY: gy,
-        type: infillType,
-        tint,
-        txCount: 0,
-        gasPrice: 0,
-        spawnTime: Date.now() - Math.random() * 10000,
-        isDamaged: false,
-        damageTime: null,
-        variant: Math.floor(Math.random() * 4),
-        protocol: null,
-        permanent: false,
-        activity: Math.random() * 0.1,
-        sector: neighborhood.id,
-        sprite: infillSprite,
-        isSponsor: false,
-        importanceScore: 0,
-        sizeTier: infillTier,
-      };
-
-      grid[cellIdx] = building;
-      buildings.push(building);
-      infillCount++;
-    }
-    if (infillCount >= MAX_INFILL) break;
-  }
-  fillerCount += infillCount;
-
-  // ── AUDIT: Road collision check ──
-  const occupied = new Set();
-  for (const b of buildings) occupied.add(`${b.gridX},${b.gridY}`);
-
-  let roadConflicts = 0;
-  for (const b of buildings) {
-    if (ROAD_ROWS.has(b.gridY) || ROAD_COLS.has(b.gridX)) {
-      console.warn(`[AUDIT] Building "${b.protocol || b.id}" at (${b.gridX},${b.gridY}) is on a road — relocating`);
-      roadConflicts++;
-      occupied.delete(`${b.gridX},${b.gridY}`);
-      // Remove from grid
-      grid[b.gridY * GRID_COLS + b.gridX] = null;
-      // Find nearest valid cell
-      let relocated = false;
-      for (let radius = 1; radius < 10 && !relocated; radius++) {
-        for (let dy = -radius; dy <= radius && !relocated; dy++) {
-          for (let dx = -radius; dx <= radius && !relocated; dx++) {
-            const nx = b.gridX + dx, ny = b.gridY + dy;
-            if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS
-                && !ROAD_ROWS.has(ny) && !ROAD_COLS.has(nx)
-                && !occupied.has(`${nx},${ny}`)
-                && !grid[ny * GRID_COLS + nx]) {
-              b.gridX = nx; b.gridY = ny;
-              grid[ny * GRID_COLS + nx] = b;
-              occupied.add(`${nx},${ny}`);
-              relocated = true;
-            }
-          }
+    // Mark buffer zone around this filler so next filler stays spaced
+    for (let dy = -FILLER_BUFFER; dy <= FILLER_BUFFER; dy++) {
+      for (let dx = -FILLER_BUFFER; dx <= FILLER_BUFFER; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const fx = gx + dx, fy = gy + dy;
+        if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
+          noFillerZone.add(fy * GRID_COLS + fx);
         }
       }
-      if (!relocated) {
-        console.error(`[AUDIT] FAILED to relocate "${b.protocol || b.id}" off road!`);
-      }
     }
   }
+
+  // ── TERRITORY: buildings placed → compute territory so roads yield to them ──
+  computeBuildingTerritory(buildings);
 
   // ── AUDIT: Overlap check ──
   let overlaps = 0;
@@ -2138,7 +2211,6 @@ function initCity() {
           for (let dx = -radius; dx <= radius && !relocated; dx++) {
             const nx = b.gridX + dx, ny = b.gridY + dy;
             if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS
-                && !ROAD_ROWS.has(ny) && !ROAD_COLS.has(nx)
                 && !positions.has(`${nx},${ny}`)
                 && !grid[ny * GRID_COLS + nx]) {
               b.gridX = nx; b.gridY = ny;
@@ -2306,4 +2378,4 @@ export function reset() {
 reset();
 
 // Additional named exports for tier system
-export { recalculateTiers, calculateImportanceScore, assignTier };
+export { recalculateTiers, calculateImportanceScore };

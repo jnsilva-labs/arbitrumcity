@@ -5,7 +5,7 @@ import {
   NEIGHBORHOODS, getNeighborhoodForCell, worldToScreen,
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
-  ROAD_ROWS, ROAD_COLS, isArterialCell,
+  ROAD_ROWS, ROAD_COLS, isArterialCell, isRoadCell,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
 
@@ -104,8 +104,6 @@ function buildSpriteMap() {
     'bridge_generic', 'derivatives_generic', 'options_generic', 'governance_generic',
     'lending_generic', 'yield_generic', 'staking_generic', 'gaming_generic',
     'rwa_generic', 'aggregator_generic',
-    // Generic fallbacks
-    'residential_a', 'commercial_a', 'office_a', 'skyscraper_a', 'damaged',
     // Themed neighborhood landmarks (PixelLab generated)
     'gaming_themed_arcade', 'defi_themed_skyscraper', 'infra_themed_datacenter',
     'governance_themed_capitol', 'staking_themed_vault',
@@ -135,16 +133,6 @@ function buildSpriteMap() {
       map[`${nid}_mega_${v}`] = `/assets/buildings/iso_${spriteNid}_skyscraper_${v}.png`;
     }
   }
-  // Old building sprites (building_*.png — taller originals, great for skyline)
-  map['old_residential_a'] = '/assets/buildings/building_residential_a.png';
-  map['old_residential_b'] = '/assets/buildings/building_residential_b.png';
-  map['old_commercial_a'] = '/assets/buildings/building_commercial_a.png';
-  map['old_commercial_b'] = '/assets/buildings/building_commercial_b.png';
-  map['old_office_a'] = '/assets/buildings/building_office_a.png';
-  map['old_office_b'] = '/assets/buildings/building_office_b.png';
-  map['old_skyscraper_a'] = '/assets/buildings/building_skyscraper_a.png';
-  map['old_damaged'] = '/assets/buildings/building_damaged.png';
-
   // Environment sprites
   for (let v = 0; v < 4; v++) map[`park_${v}`] = `/assets/buildings/iso_park_${v}.png`;
   for (let v = 0; v < 2; v++) map[`streetlamp_${v}`] = `/assets/buildings/iso_streetlamp_${v}.png`;
@@ -1567,9 +1555,10 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const checker = (gx + gy) % 2 === 0;
             const neighborhood = getNeighborhoodForCell(gx, gy);
 
-            const isRoadH = roadRows.has(gy);
-            const isRoadV = roadCols.has(gx);
-            const isRoad = isRoadH || isRoadV;
+            // Territory-aware: isRoadCell() returns false for cells inside building territory
+            const isRoad = isRoadCell(gx, gy);
+            const isRoadH = isRoad && roadRows.has(gy);
+            const isRoadV = isRoad && roadCols.has(gx);
             const isIntersection = isRoadH && isRoadV;
 
             let baseR = 13, baseG = 20, baseB = 35;
@@ -1769,8 +1758,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             // Place furniture on sidewalks AND any unoccupied non-road cell
             // With fillers slashed from 3000→300, freed space becomes urban life
             const isOccupied = occupiedCells.has(`${gx},${gy}`);
-            const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
-            if (isOccupied || isRoad) continue;
+            const isRoadFurniture = isRoadCell(gx, gy);
+            if (isOccupied || isRoadFurniture) continue;
             if (landmarkCells.has(`${gx},${gy}`)) continue;
 
             const pos = worldToScreen(gx, gy);
