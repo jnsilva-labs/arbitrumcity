@@ -57,11 +57,11 @@ export default memo(function CityNav({ canvasRef }) {
   }, [canvasRef, resetView]);
 
   return (
-    <div className="fixed left-1/2 z-30 flex justify-center pointer-events-none"
-      style={{ bottom: 48, transform: 'translateX(-50%)' }}>
-      <div className="flex gap-1 px-2 py-1 pointer-events-auto items-center flex-wrap justify-center
-                      bg-black/50 backdrop-blur-md rounded-2xl border border-white/15"
-           style={{ maxWidth: 'calc(100vw - 40px)' }}>
+    <div className="fixed left-1/2 flex justify-center pointer-events-none"
+      style={{ bottom: 48, transform: 'translateX(-50%)', zIndex: 105 }}>
+      <div className="flex gap-1 px-2 py-1 pointer-events-auto items-center overflow-x-auto
+                      bg-black/60 backdrop-blur-md rounded-full border border-white/15"
+           style={{ maxWidth: 'calc(100vw - 40px)', scrollbarWidth: 'none' }}>
         {/* Reset / Fit button */}
         <button
           onClick={resetView}
@@ -84,7 +84,7 @@ export default memo(function CityNav({ canvasRef }) {
           <button
             key={hood.id}
             onClick={() => flyToNeighborhood(hood)}
-            className="px-2 py-0.5 rounded-full text-[10px] font-mono whitespace-nowrap
+            className="px-2 py-0.5 rounded-full text-[10px] font-mono whitespace-nowrap flex-shrink-0
                        border border-white/20 hover:border-white/50 transition-all cursor-pointer
                        hover:scale-105 active:scale-95"
             style={{
