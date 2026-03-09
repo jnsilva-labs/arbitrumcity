@@ -822,6 +822,51 @@ const MAX_VEHICLES = 120;
 let boats = [];
 const MAX_BOATS = 30;
 
+// ---------------------------------------------------------------------------
+// Building activity tracking — rolling 3-block window per protocol
+// ---------------------------------------------------------------------------
+const ACTIVITY_WINDOW = 3; // blocks
+const protocolActivityHistory = {}; // { protocolName: [count, count, count] }
+const buildingActivityState = {};   // { protocolName: 'dormant' | 'active' | 'hot' }
+
+/** Update protocol activity from a new block's tx counts */
+function updateProtocolActivity(protocolTxCounts) {
+  // Push new counts, trim to window size
+  for (const pb of PROTOCOL_BUILDINGS) {
+    const name = pb.protocol;
+    if (!protocolActivityHistory[name]) {
+      protocolActivityHistory[name] = [];
+    }
+    const count = (protocolTxCounts && protocolTxCounts[name]) || 0;
+    protocolActivityHistory[name].push(count);
+    if (protocolActivityHistory[name].length > ACTIVITY_WINDOW) {
+      protocolActivityHistory[name].shift();
+    }
+
+    // Compute total activity over window
+    const totalActivity = protocolActivityHistory[name].reduce((sum, c) => sum + c, 0);
+
+    // Determine state
+    if (totalActivity === 0) {
+      buildingActivityState[name] = 'dormant';
+    } else if (totalActivity >= 10) {
+      buildingActivityState[name] = 'hot';
+    } else {
+      buildingActivityState[name] = 'active';
+    }
+  }
+}
+
+/** Get activity state for a protocol */
+function getBuildingActivity(protocolName) {
+  return buildingActivityState[protocolName] || 'dormant';
+}
+
+/** Get all building activity states (for rendering) */
+function getAllBuildingActivity() {
+  return buildingActivityState;
+}
+
 const BOAT_TYPES = [
   { id: 'layerzero', color: [75, 0, 130],   glowColor: [140, 100, 255], size: 10, speed: 0.6, label: 'LZ' },
   { id: 'stargate',  color: [255, 200, 0],  glowColor: [255, 230, 100], size: 14, speed: 0.4, label: 'STG' },
@@ -830,10 +875,14 @@ const BOAT_TYPES = [
 
 // Destination "islands" at different angles around the city perimeter
 const DESTINATIONS = [
-  { chain: 'ETH',  angle: Math.PI * 0.25 },   // upper-right
-  { chain: 'BASE', angle: Math.PI * 0.75 },   // upper-left
-  { chain: 'POLY', angle: Math.PI * 1.25 },   // lower-left
-  { chain: 'OP',   angle: Math.PI * 1.75 },   // lower-right
+  { chain: 'ETH',  angle: Math.PI * 0.25,  color: [100, 120, 255], label: 'Ethereum',
+    islandGx: GRID_COLS + 25, islandGy: -20 },  // northeast
+  { chain: 'BASE', angle: Math.PI * 0.75,  color: [0, 82, 255],   label: 'Base',
+    islandGx: -25, islandGy: -20 },              // northwest
+  { chain: 'POLY', angle: Math.PI * 1.25,  color: [130, 71, 229],  label: 'Polygon',
+    islandGx: -25, islandGy: GRID_ROWS + 20 },   // southwest
+  { chain: 'OP',   angle: Math.PI * 1.75,  color: [255, 4, 32],    label: 'Optimism',
+    islandGx: GRID_COLS + 25, islandGy: GRID_ROWS + 20 }, // southeast
 ];
 
 const VEHICLE_TYPES = [
@@ -1142,6 +1191,68 @@ function updatePedestrians(txCount) {
 let ROAD_ROW_ARR = [];
 let ROAD_COL_ARR = [];
 
+/** Build a waypoint path for a vehicle along road corridors */
+function buildVehicleWaypoints(startGx, startGy, isHorizontal) {
+  const waypoints = [];
+  const startPos = worldToScreen(startGx, startGy);
+  waypoints.push({ x: startPos.x, y: startPos.y });
+
+  let currentGx = startGx;
+  let currentGy = startGy;
+  let horizontal = isHorizontal;
+  const direction = Math.random() > 0.5 ? 1 : -1;
+  let dirX = horizontal ? direction : 0;
+  let dirY = horizontal ? 0 : direction;
+
+  for (let step = 0; step < 8; step++) {
+    let nextGx = currentGx;
+    let nextGy = currentGy;
+    let foundIntersection = false;
+
+    if (horizontal) {
+      const sortedCols = dirX > 0
+        ? ROAD_COL_ARR.filter(c => c > currentGx)
+        : ROAD_COL_ARR.filter(c => c < currentGx).reverse();
+      if (sortedCols.length > 0) {
+        nextGx = sortedCols[0];
+        nextGy = currentGy;
+        foundIntersection = true;
+      }
+    } else {
+      const sortedRows = dirY > 0
+        ? ROAD_ROW_ARR.filter(r => r > currentGy)
+        : ROAD_ROW_ARR.filter(r => r < currentGy).reverse();
+      if (sortedRows.length > 0) {
+        nextGx = currentGx;
+        nextGy = sortedRows[0];
+        foundIntersection = true;
+      }
+    }
+
+    if (!foundIntersection) break;
+
+    const pos = worldToScreen(nextGx, nextGy);
+    waypoints.push({ x: pos.x, y: pos.y });
+    currentGx = nextGx;
+    currentGy = nextGy;
+
+    // At intersection, 40% chance to turn
+    if (Math.random() < 0.4) {
+      horizontal = !horizontal;
+      dirX = horizontal ? (Math.random() > 0.5 ? 1 : -1) : 0;
+      dirY = horizontal ? 0 : (Math.random() > 0.5 ? 1 : -1);
+    }
+  }
+
+  // Exit at grid edge
+  const exitGx = horizontal ? (dirX > 0 ? GRID_COLS + 2 : -2) : currentGx;
+  const exitGy = horizontal ? currentGy : (dirY > 0 ? GRID_ROWS + 2 : -2);
+  const exitPos = worldToScreen(exitGx, exitGy);
+  waypoints.push({ x: exitPos.x, y: exitPos.y });
+
+  return waypoints;
+}
+
 // Map VEHICLE_TYPES by id for personality-based lookup
 const _vehTypeById = {};
 for (const vt of VEHICLE_TYPES) _vehTypeById[vt.id] = vt;
@@ -1161,24 +1272,20 @@ function updateVehicles(tps) {
   const spawnCount = Math.min(Math.floor(tps / 3) + baseSpawn, 15);
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
     const isHorizontal = Math.random() > 0.5;
-    let startGx, startGy, endGx, endGy;
+    let startGx, startGy;
 
     if (isHorizontal) {
-      // Pick a road ROW, travel full width
+      // Pick a road ROW, start at grid edge
       const roadRow = ROAD_ROW_ARR[Math.floor(Math.random() * ROAD_ROW_ARR.length)];
       const goRight = Math.random() > 0.5;
       startGx = goRight ? 0 : GRID_COLS - 1;
       startGy = roadRow;
-      endGx = goRight ? GRID_COLS - 1 : 0;
-      endGy = roadRow;
     } else {
-      // Pick a road COL, travel full height
+      // Pick a road COL, start at grid edge
       const roadCol = ROAD_COL_ARR[Math.floor(Math.random() * ROAD_COL_ARR.length)];
       const goDown = Math.random() > 0.5;
       startGx = roadCol;
       startGy = goDown ? 0 : GRID_ROWS - 1;
-      endGx = roadCol;
-      endGy = goDown ? GRID_ROWS - 1 : 0;
     }
 
     // Determine which neighborhood the spawn road cell is in
@@ -1187,9 +1294,6 @@ function updateVehicles(tps) {
 
     // Skip no-vehicle districts (Yield, Staking)
     if (personality && personality.hasVehicles === false) continue;
-
-    const startPos = worldToScreen(startGx, startGy);
-    const endPos = worldToScreen(endGx, endGy);
 
     // Use district personality for vehicle type/color/speed, or fall back to random
     let vehType, vehicleColor, speedMul;
@@ -1206,17 +1310,23 @@ function updateVehicles(tps) {
     const [minSpd, maxSpd] = vehType.speed;
     const baseSpeed = minSpd + Math.random() * (maxSpd - minSpd);
 
+    const waypoints = buildVehicleWaypoints(startGx, startGy, isHorizontal);
+    if (waypoints.length < 2) continue;
+
     vehicles.push({
-      x: startPos.x,
-      y: startPos.y,
-      targetX: endPos.x,
-      targetY: endPos.y,
+      x: waypoints[0].x,
+      y: waypoints[0].y,
+      waypoints,
+      waypointIdx: 1,
+      targetX: waypoints[1].x,
+      targetY: waypoints[1].y,
       speed: baseSpeed * speedMul,
       color: vehicleColor,
       size: vehType.size,
       spawnTime: Date.now(),
       vehType,
       districtId: spawnNeighborhood ? spawnNeighborhood.id : null,
+      heading: Math.atan2(waypoints[1].y - waypoints[0].y, waypoints[1].x - waypoints[0].x),
     });
   }
 
@@ -1227,60 +1337,51 @@ function updateVehicles(tps) {
 // Boat system — ferry boats sailing on water around city edges
 // ---------------------------------------------------------------------------
 
+// Cache bridge neighborhood bounds (static, never changes)
+const BRIDGE_NEIGHBORHOOD = NEIGHBORHOODS.find(n => n.id === 'bridge');
+
 function spawnBoat(isIdle) {
   const boatType = BOAT_TYPES[Math.floor(Math.random() * BOAT_TYPES.length)];
   const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
 
-  // Pick a random shore position along the city edge
-  const side = Math.floor(Math.random() * 4); // 0=top, 1=right, 2=bottom, 3=left
-  let startGx, startGy;
-  switch (side) {
-    case 0: startGx = Math.random() * GRID_COLS; startGy = -2; break;
-    case 1: startGx = GRID_COLS + 2; startGy = Math.random() * GRID_ROWS; break;
-    case 2: startGx = Math.random() * GRID_COLS; startGy = GRID_ROWS + 2; break;
-    default: startGx = -2; startGy = Math.random() * GRID_ROWS; break;
-  }
-
+  // Start from bridge district edge
+  const bridgeBounds = BRIDGE_NEIGHBORHOOD;
+  const startGx = bridgeBounds
+    ? bridgeBounds.bounds.x1 + Math.random() * (bridgeBounds.bounds.x2 - bridgeBounds.bounds.x1)
+    : GRID_COLS / 2;
+  const startGy = bridgeBounds ? bridgeBounds.bounds.y1 - 2 : 0;
   const startPos = worldToScreen(startGx, startGy);
 
   if (isIdle) {
-    // Idle boats dock near shore — stay put
     return {
-      x: startPos.x,
-      y: startPos.y,
-      targetX: startPos.x,
-      targetY: startPos.y,
-      speed: 0,
-      boatType,
-      chain: dest.chain,
-      idle: true,
+      x: startPos.x, y: startPos.y,
+      targetX: startPos.x, targetY: startPos.y,
+      speed: 0, boatType, chain: dest.chain, idle: true,
       spawnTime: Date.now(),
       bobPhase: Math.random() * Math.PI * 2,
-      heading: dest.angle, // direction the boat faces
+      heading: dest.angle,
+      returning: false,
+      destColor: dest.color,
     };
   }
 
-  // Sailing boats head outward toward distant destination
-  const travelDist = 600 + Math.random() * 400; // pixels in world space
-  const targetX = startPos.x + Math.cos(dest.angle) * travelDist * 0.7;
-  const targetY = startPos.y + Math.sin(dest.angle) * travelDist * 0.35; // iso foreshortened
-
-  const dx = targetX - startPos.x;
-  const dy = targetY - startPos.y;
+  const islandPos = worldToScreen(dest.islandGx, dest.islandGy);
+  const dx = islandPos.x - startPos.x;
+  const dy = islandPos.y - startPos.y;
   const heading = Math.atan2(dy, dx);
 
   return {
-    x: startPos.x,
-    y: startPos.y,
-    targetX,
-    targetY,
+    x: startPos.x, y: startPos.y,
+    targetX: islandPos.x, targetY: islandPos.y,
+    homeX: startPos.x, homeY: startPos.y,
     speed: boatType.speed * (0.8 + Math.random() * 0.4),
-    boatType,
-    chain: dest.chain,
-    idle: false,
+    boatType, chain: dest.chain, idle: false,
     spawnTime: Date.now(),
     bobPhase: Math.random() * Math.PI * 2,
     heading,
+    returning: false,
+    dockTimer: 0,
+    destColor: dest.color,
   };
 }
 
@@ -1295,8 +1396,8 @@ function updateBoats(bridgeTxCount) {
   }
 
   // Maintain 4-5 idle boats docked near shore for a lively harbor feel
-  const idleCount = boats.filter(b => b.idle).length;
-  const activeCount = boats.filter(b => !b.idle).length;
+  let idleCount = 0;
+  for (const b of boats) if (b.idle) idleCount++;
   if (idleCount < 4 && boats.length < MAX_BOATS) {
     boats.push(spawnBoat(true));
   }
@@ -2298,6 +2399,9 @@ export function processBlock(blockData) {
     }
   }
 
+  // Update building activity states
+  updateProtocolActivity(blockData.protocolTxCounts);
+
   // Update city stats
   cityStats.totalTxCount += transactionCount;
   cityStats.population = cityStats.totalTxCount * 100;
@@ -2471,34 +2575,75 @@ function tickVehicles() {
     const dx = v.targetX - v.x;
     const dy = v.targetY - v.y;
     const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 2) return false;
-    v.x += (dx / d) * v.speed;
-    v.y += (dy / d) * v.speed;
+
+    if (d < 3) {
+      v.waypointIdx++;
+      if (!v.waypoints || v.waypointIdx >= v.waypoints.length) return false;
+
+      v.targetX = v.waypoints[v.waypointIdx].x;
+      v.targetY = v.waypoints[v.waypointIdx].y;
+      const ndx = v.targetX - v.x;
+      const ndy = v.targetY - v.y;
+      v.heading = Math.atan2(ndy, ndx);
+      return true;
+    }
+
+    let speedMul = 1.0;
+    if (d < 30) speedMul = 0.5 + 0.5 * (d / 30);
+
+    v.x += (dx / d) * v.speed * speedMul;
+    v.y += (dy / d) * v.speed * speedMul;
     return true;
   });
 }
 
 function tickBoats() {
+  let activeCount = 0;
+  for (const b of boats) if (!b.idle) activeCount++;
   boats = boats.filter(b => {
     if (b.idle) {
-      // Idle boats may decide to start sailing
-      const activeCount = boats.filter(bb => !bb.idle).length;
       if (activeCount < 3 && Date.now() - b.spawnTime > 8000 && Math.random() < 0.001) {
         b.idle = false;
         const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
-        const travelDist = 600 + Math.random() * 400;
-        b.targetX = b.x + Math.cos(dest.angle) * travelDist * 0.7;
-        b.targetY = b.y + Math.sin(dest.angle) * travelDist * 0.35;
+        const islandPos = worldToScreen(dest.islandGx, dest.islandGy);
+        b.targetX = islandPos.x;
+        b.targetY = islandPos.y;
+        b.homeX = b.x;
+        b.homeY = b.y;
         b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
         b.chain = dest.chain;
-        b.heading = Math.atan2(b.targetY - b.y, b.targetX - b.x);
+        b.heading = Math.atan2(islandPos.y - b.y, islandPos.x - b.x);
+        b.returning = false;
+        b.dockTimer = 0;
+        b.destColor = dest.color;
       }
       return true;
     }
+
+    if (b.dockTimer > 0) {
+      b.dockTimer--;
+      if (b.dockTimer <= 0) {
+        b.returning = true;
+        b.targetX = b.homeX;
+        b.targetY = b.homeY;
+        b.heading = Math.atan2(b.homeY - b.y, b.homeX - b.x);
+      }
+      return true;
+    }
+
     const dx = b.targetX - b.x;
     const dy = b.targetY - b.y;
     const d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 5) return false;
+
+    if (d < 10) {
+      if (b.returning) {
+        return false; // arrived home
+      } else {
+        b.dockTimer = 90 + Math.floor(Math.random() * 60);
+        return true;
+      }
+    }
+
     b.x += (dx / d) * b.speed;
     b.y += (dy / d) * b.speed;
     return true;
@@ -2519,4 +2664,5 @@ export function tickDynamicLayer() {
 reset();
 
 // Additional named exports for tier system
-export { recalculateTiers, calculateImportanceScore };
+export { recalculateTiers, calculateImportanceScore, getBuildingActivity, getAllBuildingActivity };
+export { DESTINATIONS as CHAIN_ISLANDS };
