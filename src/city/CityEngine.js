@@ -21,35 +21,7 @@ export let COLLECTOR_COLS = new Set();
 export let ROAD_ROWS = new Set();
 export let ROAD_COLS = new Set();
 
-// Building territory — computed AFTER all buildings are placed
-// Any road cell inside this set is "swallowed" by the building; roads route around it
-let _buildingTerritory = new Set();
-const TERRITORY_BUFFER = 2; // cells beyond each footprint edge that clear roads
-
-/**
- * Compute territory for all placed buildings. Call AFTER placement is complete.
- * Marks each building's footprint + TERRITORY_BUFFER cells as "building territory".
- * isRoadCell() will return false for any cell in this territory.
- */
-export function computeBuildingTerritory(buildings) {
-  _buildingTerritory = new Set();
-  for (const b of buildings) {
-    const tier = b.sizeTier || 'medium';
-    const td = SIZE_TIERS[tier] || SIZE_TIERS.medium;
-    const fp = td.footprint;
-    const half = Math.floor(fp / 2) + TERRITORY_BUFFER;
-    for (let dy = -half; dy <= half; dy++) {
-      for (let dx = -half; dx <= half; dx++) {
-        const fx = b.gridX + dx, fy = b.gridY + dy;
-        if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
-          _buildingTerritory.add(fy * GRID_COLS + fx);
-        }
-      }
-    }
-  }
-}
-
-// Road cell queries — now use cell types instead of row/col Sets
+// Road cell queries — use cell types directly
 export function isRoadCell(gx, gy) {
   const type = getCellType(gx, gy);
   return type === CELL.ROAD_LANE || type === CELL.ROAD_WALK || type === CELL.PLAZA;
@@ -64,11 +36,8 @@ export function isSidewalkCell(gx, gy) {
   return getCellType(gx, gy) === CELL.ROAD_WALK;
 }
 
-// Footprint clearance — checks that the ENTIRE centered footprint is free of roads & other buildings
-// Footprint clearance: checks if the centered multi-cell footprint is free of OTHER buildings.
-// Roads are NOT checked here — buildings go first, roads adapt around them afterward.
-// After ALL buildings are placed, computeBuildingTerritory() marks exclusion zones,
-// and isRoadCell() automatically yields to those zones.
+// Footprint clearance — checks if footprint cells are CELL.EMPTY
+// Returns false if any cell in the footprint is not empty (occupied, road, water, etc.)
 export function isFootprintClear(gx, gy, tier) {
   const fp = SIZE_TIERS[tier].footprint;
   const half = Math.floor(fp / 2);
@@ -2421,8 +2390,8 @@ function initCity() {
     }
   }
 
-  // ── TERRITORY: buildings placed → compute territory so roads yield to them ──
-  computeBuildingTerritory(buildings);
+  // Building territory is now handled by cell types (CELL.OCCUPIED)
+  // No need for separate territory computation
 
   // ── AUDIT: Overlap check ──
   let overlaps = 0;
