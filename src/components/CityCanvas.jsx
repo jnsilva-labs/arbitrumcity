@@ -7,7 +7,9 @@ import {
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
   ROAD_ROWS, ROAD_COLS, isArterialCell, isRoadCell,
   tickDynamicLayer, getAllBuildingActivity,
-  CHAIN_ISLANDS,
+  CHAIN_ISLANDS, CELL, getCellType,
+  CITY_ORIGIN_X, CITY_ORIGIN_Y, CITY_COLS, CITY_ROWS,
+  GRID_COLS, GRID_ROWS, isWaterCell,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
 import { DayNightSystem, PHASES } from '../city/DayNightSystem';
@@ -1594,123 +1596,20 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         pg.push();
         pg.translate(-wb.minX, -wb.minY);
 
-        const occupiedCells = occupiedCellsRef.current;
         const roadRows = ROAD_ROWS;
         const roadCols = ROAD_COLS;
 
-        // ── Outskirts (parks, greenlands, forests, water) ──
-        // Rich varied terrain surrounding the city — suburbs → parks → forest → water
-        const OUTSKIRT_MARGIN = 5;
+        // ── Fallback for any cells outside the grid (deep water) ──
+        // The 256×192 grid includes water/coast via cell types, but we render
+        // a small buffer of deep water outside the grid bounds for visual continuity
+        const OUTSKIRT_MARGIN = 3;
         for (let gy = -OUTSKIRT_MARGIN; gy < rows + OUTSKIRT_MARGIN; gy++) {
           for (let gx = -OUTSKIRT_MARGIN; gx < cols + OUTSKIRT_MARGIN; gx++) {
             if (gx >= 0 && gx < cols && gy >= 0 && gy < rows) continue;
-
             const pos = worldToScreen(gx, gy);
-            const dxEdge = gx < 0 ? -gx : gx >= cols ? gx - cols + 1 : 0;
-            const dyEdge = gy < 0 ? -gy : gy >= rows ? gy - rows + 1 : 0;
-            const edgeDist = Math.max(dxEdge, dyEdge);
-            const hash = ((gx * 7 + gy * 13) % 37) / 37;  // deterministic variety
-
-            if (edgeDist === 1) {
-              // ── Ring 1: Suburban parks & green walkways ──
-              const checker = (gx + gy) % 2 === 0;
-              if (hash > 0.5) {
-                // Manicured park — bright green grass
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [25, 65, 30, 180], [35, 85, 40, 60]);
-                // Flowers or benches
-                if (hash > 0.75) {
-                  pg.noStroke();
-                  pg.fill(200, 60, 100, 160); pg.ellipse(pos.x - 5, pos.y - 2, 3, 2);
-                  pg.fill(255, 180, 50, 160); pg.ellipse(pos.x + 6, pos.y - 1, 3, 2);
-                  pg.fill(120, 60, 200, 140); pg.ellipse(pos.x + 1, pos.y - 3, 2, 2);
-                }
-                // Small trees along paths
-                if (hash > 0.65 && hash < 0.75) {
-                  const treeY = pos.y - 5;
-                  pg.fill(30, 80, 35, 200); pg.noStroke();
-                  pg.ellipse(pos.x, treeY, 7, 6);
-                  pg.fill(50, 100, 50, 160);
-                  pg.ellipse(pos.x, treeY - 2, 5, 4);
-                }
-              } else {
-                // Paved walkway / pathway connecting to city
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [22 + (checker ? 12 : 0), 26 + (checker ? 12 : 0), 34 + (checker ? 12 : 0), 150],
-                  [30, 35, 45, 40]);
-                // Street lamps along paths
-                if ((gx + gy) % 4 === 0) {
-                  pg.fill(255, 210, 120, 160); pg.noStroke();
-                  pg.ellipse(pos.x, pos.y - 9, 3, 3);
-                  pg.stroke(70, 70, 80, 140); pg.strokeWeight(0.5);
-                  pg.line(pos.x, pos.y, pos.x, pos.y - 9); pg.noStroke();
-                }
-              }
-            } else if (edgeDist === 2) {
-              // ── Ring 2: Dense parks & gardens ──
-              if (hash > 0.3) {
-                // Forest/garden — darker green with varied trees
-                const greenVar = Math.floor(hash * 30);
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [15 + greenVar, 45 + greenVar, 20, 170], [25, 65, 30, 50]);
-                // Clustered trees
-                const treeCount = Math.floor(hash * 3) + 1;
-                pg.noStroke();
-                for (let t = 0; t < treeCount; t++) {
-                  const tx = pos.x + (t - 1) * 7 + (hash > 0.5 ? 3 : -2);
-                  const ty = pos.y - 5 - t * 2;
-                  pg.fill(20 + t * 10, 60 + t * 15, 25, 190);
-                  pg.ellipse(tx, ty, 8 - t, 7 - t);
-                  pg.fill(35 + t * 12, 80 + t * 10, 35, 140);
-                  pg.ellipse(tx, ty - 2, 6 - t, 5 - t);
-                }
-              } else {
-                // Meadow with wildflowers
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [30, 55, 25, 160], [40, 75, 35, 50]);
-                pg.noStroke();
-                for (let f = 0; f < 4; f++) {
-                  const fx = pos.x + ((f * 7 + gx) % 15) - 7;
-                  const fy = pos.y - 1 - (f % 3);
-                  const colors = [[255,100,100],[255,220,50],[200,100,255],[100,200,255]];
-                  const c = colors[f % 4];
-                  pg.fill(c[0], c[1], c[2], 140);
-                  pg.ellipse(fx, fy, 2, 2);
-                }
-              }
-            } else if (edgeDist === 3) {
-              // ── Ring 3: Shoreline / wetlands ──
-              const shoreHash = ((gx * 11 + gy * 23) % 19) / 19;
-              if (shoreHash > 0.4) {
-                // Sandy shore with rocks
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [35, 40, 30, 140], [45, 50, 40, 40]);
-                if (shoreHash > 0.7) {
-                  pg.fill(50, 55, 50, 120); pg.noStroke();
-                  pg.ellipse(pos.x + 4, pos.y - 1, 4, 3);
-                  pg.fill(40, 45, 42, 100);
-                  pg.ellipse(pos.x - 6, pos.y, 3, 2);
-                }
-              } else {
-                // Marshland / reeds
-                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                  [15, 35, 30, 150], [20, 45, 38, 40]);
-                pg.stroke(30, 60, 25, 120); pg.strokeWeight(0.5);
-                for (let r = 0; r < 3; r++) {
-                  const rx = pos.x + (r - 1) * 6;
-                  pg.line(rx, pos.y, rx, pos.y - 6 - r);
-                }
-                pg.noStroke();
-              }
-            } else {
-              // ── Ring 4+: Open water / ocean ──
-              const waterDepth = Math.min(1, (edgeDist - 3) / 3);
-              const checker = (gx + gy) % 2 === 0;
-              const wr = 8, wg = 18 + waterDepth * 5, wbb = 50 - waterDepth * 10;
-              const wa = 140 + waterDepth * 40 + (checker ? 15 : 0);
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                [wr, wg, wbb, wa], [wr + 5, wg + 5, wbb + 8, 25]);
-            }
+            const checker = (gx + gy) % 2 === 0;
+            drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+              checker ? [6, 15, 40, 200] : [5, 12, 35, 200], null);
           }
         }
 
@@ -1731,19 +1630,64 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── City ground tiles ──
+        // ── All ground tiles (256×192 grid) ──
         for (let gy = 0; gy < rows; gy++) {
           for (let gx = 0; gx < cols; gx++) {
             const pos = worldToScreen(gx, gy);
-            const isOccupied = occupiedCells.has(`${gx},${gy}`);
             const checker = (gx + gy) % 2 === 0;
+            const cellType = getCellType(gx, gy);
+
+            // ── Water & Coast cells (outside city island) ──
+            if (cellType === CELL.WATER_DEEP) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                checker ? [8, 18, 45, 200] : [6, 15, 40, 200], null);
+              continue;
+            }
+            if (cellType === CELL.WATER_MID) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                checker ? [12, 28, 58, 190] : [10, 24, 52, 190], null);
+              continue;
+            }
+            if (cellType === CELL.WATER_SHLW) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                checker ? [20, 45, 75, 180] : [16, 38, 65, 180], null);
+              continue;
+            }
+            if (cellType === CELL.WATER_FOAM) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                checker ? [40, 70, 100, 170] : [35, 62, 90, 170], null);
+              continue;
+            }
+            if (cellType === CELL.COAST_DOCK) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                [80, 60, 40, 220], null);
+              continue;
+            }
+            if (cellType === CELL.COAST_SHORE) {
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                [140, 130, 100, 200], null);
+              continue;
+            }
+            if (cellType === CELL.ISLAND) {
+              // Find which chain island this is and use its color
+              const island = CHAIN_ISLANDS.find(i =>
+                gx >= i.gx && gx < i.gx + 4 && gy >= i.gy && gy < i.gy + 4
+              );
+              const ic = island ? island.color : [80, 100, 80];
+              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                [ic[0], ic[1], ic[2], 220], null);
+              continue;
+            }
+
+            // ── City land cells ──
+            const isOccupied = cellType === CELL.OCCUPIED;
             const neighborhood = getNeighborhoodForCell(gx, gy);
 
-            // Territory-aware: isRoadCell() returns false for cells inside building territory
-            const isRoad = isRoadCell(gx, gy);
+            // Road check using cell types
+            const isRoad = cellType === CELL.ROAD_LANE || cellType === CELL.ROAD_WALK || cellType === CELL.PLAZA;
             const isRoadH = isRoad && roadRows.has(gy);
             const isRoadV = isRoad && roadCols.has(gx);
-            const isIntersection = isRoadH && isRoadV;
+            const isIntersection = cellType === CELL.PLAZA;
 
             let baseR = 13, baseG = 20, baseB = 35;
             if (neighborhood) {
