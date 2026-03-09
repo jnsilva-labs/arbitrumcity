@@ -5,18 +5,30 @@ Every decision — placement, scale, fillers, spacing — must pass the urban pl
 
 ---
 
-## Current State (2026-03-07, session 5)
+## Current State (2026-03-09, session 7)
 
-### What's Working NOW (commit `730b6e4`)
-- **173 protocol buildings** placed across 15 neighborhoods, 0 fillers (Phase 1)
-- **SIZE_TIERS:** mega 8.5, skyscraper 7.6, large 6.0, medium 6.8, tiny 3.8
-- **Spacing enforcement:** mega 6-cell, skyscraper 4-cell, large 3-cell, medium 2-cell Manhattan distance
-- **Placement order:** sponsors first → skyscrapers → large → medium → tiny (biggest get best spots)
-- **Road protection:** all 3 phases check `isRoadCell()` + `findNearestValidCell()` auto-shift
-- **34 protocols** have hardcoded coords on roads → auto-shifted at runtime (works fine)
+### True Grid Overhaul (NEXT — design approved)
+- **Design doc:** `docs/plans/2026-03-09-true-grid-overhaul-design.md`
+- Grid: 256×192 (49K cells), TILE 32×16 — buildings occupy real footprints
+- Buildings: mega 8×8, skyscraper 6×6, large 4×4, medium 3×3, small 2×2
+- Roads: arterials 3-cell wide (sidewalk|lane|sidewalk), collectors 2-cell (sidewalk|lane)
+- Plazas: 4×4 at major intersections
+- Water: 12-15 cell ocean band, PixelLab tiles with 3-4 frame animation
+- Vehicles: fixed route loops (6-8 circuits), pre-computed direction per segment
+- Boats: shipping lanes to chain islands, dock zone, water-cell-only enforcement
+- Pedestrians: walk on ROAD_WALK cells (sidewalks), separated from vehicle lanes
+- Chain islands: PixelLab sprites at ocean corners (ETH/BASE/OP/POLY)
+
+### What's Working NOW (merged to main, commit `57cc871`)
+- **~185 protocol buildings** placed across 15 neighborhoods
+- Day/night cycle (EST-based, 5 phases)
+- Building activity glow (dormant/active/hot)
+- Street lamps, chain islands, vehicle waypoints, boat round-trips
+- Map legend slide-out drawer
+- **Placement order:** sponsors first → skyscrapers → large → medium → tiny
+- **Road protection:** all phases check `isRoadCell()` + `findNearestValidCell()`
 - **Campus buildings:** 12 _sky + 6 _mega variants near parent sponsors
-- **Neighborhood aliasing:** perps→derivatives, social→governance, ai→infra (no sprite folders for those)
-- **CityNav minimap:** disabled
+- **Neighborhood aliasing:** perps→derivatives, social→governance, ai→infra
 
 ### Phased Implementation Plan
 | Phase | What | Status |
@@ -172,25 +184,15 @@ Vite + React 18 + p5.js v2 + Tailwind CSS v4
 
 ## What's Left To Do
 
-### Phase 2: Fillers (NEXT)
-- Fillers ONLY at tiny/medium tier — never compete with protocols
-- Themed to neighborhood (bank-like for lending, arcade-like for gaming, etc.)
-- Target: fill ~30-40% of buildable cells (currently 2.4% with protocols only)
-- Sponsor prominence zone: adjacent fillers capped at medium
-
-### Phase 3: Street Life
-- Parks (4 sprites available), trees (oak, pine, cherry-blossom)
-- Benches, food carts, street lamps on sidewalk cells
-- Purpose: make empty space between buildings feel alive
-
-### Phase 4: Polish
-- Pedestrians (150 max), vehicles (120 max), boats (30 max)
-- Sponsor glow effects wired to real data
-- Block pulse, weather system, day/night cycle
-- Ensure all dynamic effects trace to Alchemy/CoinGecko data
-
-### Before Submission (Sunday 2026-03-09)
-- Final scale tuning if needed
-- Performance check (target 30fps)
-- Alchemy + Dune branding prominent (they're judges)
-- README / demo video for hackathon
+### TRUE GRID OVERHAUL (NEXT — long-term project)
+See design doc: `docs/plans/2026-03-09-true-grid-overhaul-design.md`
+1. New grid system (256×192, typed cells, building footprints)
+2. Road layout (3-cell arterials, 2-cell collectors, plazas)
+3. Water band (PixelLab tiles, animated, depth variants)
+4. Chain islands (PixelLab sprites at ocean corners)
+5. Vehicle route loops (6-8 fixed circuits)
+6. Boat shipping lanes + dock zone
+7. Pedestrian sidewalk separation
+8. Coastline tiles (docks, beach, rocky shore)
+9. Fillers (themed to neighborhoods, 2×2 footprint)
+10. Street furniture (parks, trees, benches on sidewalk cells)
