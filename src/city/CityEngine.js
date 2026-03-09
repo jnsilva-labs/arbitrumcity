@@ -1,11 +1,11 @@
 // CityEngine.js — Arbitrum Metropolis engine
-// 95x76 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
+// 256x192 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 
-// Grid dimensions — expanded to fill visible canvas edge-to-edge
-export const GRID_COLS = 95;
-export const GRID_ROWS = 76;
+// Grid dimensions — true spatial grid (256×192) where buildings occupy real cell footprints
+export const GRID_COLS = 256;
+export const GRID_ROWS = 192;
 
 // Road hierarchy — SACRED, no buildings ever placed here
 // Derived dynamically from neighborhood boundaries by computeRoads()
@@ -118,9 +118,37 @@ export function markFootprint(gx, gy, building, sizeTier) {
   }
 }
 
-// Isometric tile dimensions (screen pixels)
-export const TILE_W = 64;
-export const TILE_H = 32;
+// Isometric tile dimensions (screen pixels) — smaller for true grid
+export const TILE_W = 32;
+export const TILE_H = 16;
+
+// ── Cell Type System ──
+// Each grid cell has a type that determines rendering and pathfinding
+export const CELL = {
+  EMPTY:       0,   // buildable land
+  OCCUPIED:    1,   // building footprint
+  ROAD_LANE:   2,   // vehicle driving surface
+  ROAD_WALK:   3,   // pedestrian sidewalk
+  PLAZA:       4,   // open intersection square
+  WATER_DEEP:  5,   // deep ocean (boats only)
+  WATER_MID:   6,   // mid-depth ocean
+  WATER_SHLW:  7,   // shallow water near shore
+  WATER_FOAM:  8,   // surf/whitecap at coastline
+  COAST_DOCK:  9,   // pier/wharf (boat docking)
+  COAST_SHORE: 10,  // beach/rocky shore transition
+  ISLAND:      11,  // chain island landmass
+};
+
+// Cell type queries
+export function isWaterCell(type) {
+  return type >= CELL.WATER_DEEP && type <= CELL.WATER_FOAM;
+}
+export function isRoadCellType(type) {
+  return type === CELL.ROAD_LANE || type === CELL.ROAD_WALK || type === CELL.PLAZA;
+}
+export function isLandCell(type) {
+  return type === CELL.EMPTY || type === CELL.OCCUPIED;
+}
 
 // Building visual heights for procedural fallback
 export const BUILDING_HEIGHTS = {
@@ -132,17 +160,14 @@ export const BUILDING_HEIGHTS = {
 };
 
 // ── Metropolis Size Tiers ──
-// spriteScale = MULTIPLIER on native sprite dimensions
-// Manhattan constraint: sponsor base (96px) fits one city block (~448px)
-// gridFootprint = centered area marked as OCCUPIED after placement (prevents overlap)
-//   [7,7] = radius-3 from anchor, [5,5] = radius-2, [3,3] = radius-1, [1,1] = anchor only
-// The footprint ensures no two buildings share the same cells AND no footprint cell is a road
+// Footprint IS the scale. No spriteScale needed — sprites sized by footprint.
+// footprint = N×N cells the building occupies. Sprite fits exactly within.
 export const SIZE_TIERS = {
-  tiny:       { spriteScale: 4.5,  gridFootprint: [1, 1] },   // ~144px visual — small fillers
-  medium:     { spriteScale: 5.0,  gridFootprint: [3, 3] },   // ~320px visual, 192px grid
-  large:      { spriteScale: 6.0,  gridFootprint: [5, 5] },   // ~384px visual, 320px grid
-  skyscraper: { spriteScale: 6.5,  gridFootprint: [5, 5] },   // ~416px visual, 320px grid
-  mega:       { spriteScale: 7.0,  gridFootprint: [7, 7] },   // ~672px visual, 448px grid — sponsors dominate
+  small:      { footprint: 2 },   // 2×2 cells = 64×32 iso px
+  medium:     { footprint: 3 },   // 3×3 cells = 96×48 iso px
+  large:      { footprint: 4 },   // 4×4 cells = 128×64 iso px
+  skyscraper: { footprint: 6 },   // 6×6 cells = 192×96 iso px
+  mega:       { footprint: 8 },   // 8×8 cells = 256×128 iso px
 };
 
 // Sponsor protocols — guaranteed prominence
@@ -759,7 +784,30 @@ const OPEN_SPACE_SPRITES = ['park_0', 'park_1', 'park_2', 'park_3'];
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
-let grid = new Array(GRID_COLS * GRID_ROWS).fill(null);
+// Grid is a typed Uint8Array of cell types (all start as CELL.EMPTY = 0)
+let grid = new Uint8Array(GRID_COLS * GRID_ROWS);
+
+// Cell access functions
+export function getCellType(gx, gy) {
+  if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS) return CELL.WATER_DEEP;
+  return grid[gy * GRID_COLS + gx];
+}
+
+export function setCellType(gx, gy, type) {
+  if (gx < 0 || gx >= GRID_COLS || gy < 0 || gy >= GRID_ROWS) return;
+  grid[gy * GRID_COLS + gx] = type;
+}
+
+export function setCellBlock(x1, y1, x2, y2, type) {
+  for (let gy = y1; gy <= y2; gy++) {
+    for (let gx = x1; gx <= x2; gx++) {
+      setCellType(gx, gy, type);
+    }
+  }
+}
+
+// Building reference grid (separate from cell types — stores building objects)
+let buildingGrid = new Array(GRID_COLS * GRID_ROWS).fill(null);
 let buildings = [];
 
 // Pedestrian system — tiny people walking between buildings
