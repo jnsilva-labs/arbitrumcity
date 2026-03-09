@@ -423,30 +423,30 @@ const _sectorToId = {
 };
 
 // ---------------------------------------------------------------------------
-// Neighborhoods — fifteen districts that partition the 95x76 grid
-// Initial bounds are placeholders; dynamically recomputed after PROTOCOL_TIER_MAP
+// Neighborhoods — fifteen districts that partition the city island (224×160)
+// Bounds are in absolute grid coordinates (include CITY_ORIGIN offset)
 // ---------------------------------------------------------------------------
 export const NEIGHBORHOODS = [
-  // Row 0: financial core
-  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 0,  y1: 0,  x2: 23, y2: 14 }, color: '#12AAFF', densityMultiplier: 3 },
-  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 24, y1: 0,  x2: 47, y2: 14 }, color: '#9B59B6', densityMultiplier: 3 },
-  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 48, y1: 0,  x2: 70, y2: 14 }, color: '#FFCF46', densityMultiplier: 3 },
-  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 71, y1: 0,  x2: 94, y2: 14 }, color: '#E74C3C', densityMultiplier: 5 },
-  // Row 1: mixed use
-  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 0,  y1: 15, x2: 23, y2: 29 }, color: '#2BC672', densityMultiplier: 4 },
-  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 24, y1: 15, x2: 47, y2: 29 }, color: '#00D4FF', densityMultiplier: 4 },
-  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 48, y1: 15, x2: 70, y2: 29 }, color: '#FF007A', densityMultiplier: 4 },
-  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 71, y1: 15, x2: 94, y2: 29 }, color: '#9DCCED', densityMultiplier: 4 },
-  // Row 2: institutional
-  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 0,  y1: 30, x2: 47, y2: 44 }, color: '#DAA520', densityMultiplier: 4 },
-  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 48, y1: 30, x2: 94, y2: 44 }, color: '#213147', densityMultiplier: 5 },
-  // Row 3: staking + exchange
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 0,  y1: 45, x2: 47, y2: 59 }, color: '#4DA6FF', densityMultiplier: 4 },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 48, y1: 45, x2: 94, y2: 59 }, color: '#FF9966', densityMultiplier: 4 },
-  // Row 4: southern expansion
-  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 0,  y1: 60, x2: 31, y2: 75 }, color: '#FF69B4', densityMultiplier: 5 },
-  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 32, y1: 60, x2: 63, y2: 75 }, color: '#00E5CC', densityMultiplier: 5 },
-  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 64, y1: 60, x2: 94, y2: 75 }, color: '#C490FF', densityMultiplier: 5 },
+  // Row 0: financial core (y: 16-46)
+  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 16,  y1: 16, x2: 71,  y2: 46  }, color: '#12AAFF', densityMultiplier: 3 },
+  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 72,  y1: 16, x2: 128, y2: 46  }, color: '#9B59B6', densityMultiplier: 3 },
+  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 129, y1: 16, x2: 182, y2: 46  }, color: '#FFCF46', densityMultiplier: 3 },
+  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 183, y1: 16, x2: 239, y2: 46  }, color: '#E74C3C', densityMultiplier: 5 },
+  // Row 1: mixed use (y: 47-78)
+  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 16,  y1: 47, x2: 71,  y2: 78  }, color: '#2BC672', densityMultiplier: 4 },
+  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 72,  y1: 47, x2: 128, y2: 78  }, color: '#00D4FF', densityMultiplier: 4 },
+  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 129, y1: 47, x2: 182, y2: 78  }, color: '#FF007A', densityMultiplier: 4 },
+  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 183, y1: 47, x2: 239, y2: 78  }, color: '#9DCCED', densityMultiplier: 4 },
+  // Row 2: institutional (y: 79-109)
+  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 16,  y1: 79, x2: 128, y2: 109 }, color: '#DAA520', densityMultiplier: 4 },
+  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 129, y1: 79, x2: 239, y2: 109 }, color: '#213147', densityMultiplier: 5 },
+  // Row 3: staking + exchange (y: 110-141)
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 16,  y1: 110, x2: 128, y2: 141 }, color: '#4DA6FF', densityMultiplier: 4 },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 129, y1: 110, x2: 239, y2: 141 }, color: '#FF9966', densityMultiplier: 4 },
+  // Row 4: southern expansion (y: 142-175)
+  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 16,  y1: 142, x2: 90,  y2: 175 }, color: '#FF69B4', densityMultiplier: 5 },
+  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 91,  y1: 142, x2: 165, y2: 175 }, color: '#00E5CC', densityMultiplier: 5 },
+  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 166, y1: 142, x2: 239, y2: 175 }, color: '#C490FF', densityMultiplier: 5 },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
@@ -514,7 +514,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Abracadabra', type: 'office',     gridX: 22, gridY: 11, tint: [120, 60, 200],   sector: 'lending', sprite: 'abracadabra' },
 
   // === Derivatives Row (36-53, 0-14) ===
-  { protocol: 'GMX',         type: 'landmark',   gridX: 39, gridY: 3,  tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
+  { protocol: 'GMX',         type: 'landmark',   gridX: 107, gridY: 22, tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
   { protocol: 'Gains',       type: 'office',     gridX: 44, gridY: 2,  tint: [90, 224, 108],   sector: 'derivatives', sprite: 'gains' },
   { protocol: 'Vertex',      type: 'office',     gridX: 49, gridY: 3,  tint: [99, 102, 241],   sector: 'derivatives', sprite: 'vertex' },
   { protocol: 'Vela',        type: 'commercial', gridX: 39, gridY: 7,  tint: [168, 85, 247],   sector: 'derivatives', sprite: 'vela' },
@@ -546,7 +546,7 @@ export const PROTOCOL_BUILDINGS = [
 
   // === Bridge District (18-35, 15-29) ===
   { protocol: 'Stargate',    type: 'skyscraper', gridX: 20, gridY: 19, tint: [183, 196, 211],  sector: 'bridge', sprite: 'stargate' },
-  { protocol: 'LayerZero',   type: 'landmark',   gridX: 25, gridY: 15, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
+  { protocol: 'LayerZero',   type: 'landmark',   gridX: 74, gridY: 47, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
   { protocol: 'Hop',         type: 'office',     gridX: 31, gridY: 19, tint: [199, 126, 255],  sector: 'bridge', sprite: 'hop' },
   { protocol: 'Across',      type: 'commercial', gridX: 19, gridY: 21, tint: [106, 207, 105],  sector: 'bridge', sprite: 'across_sky' },
   { protocol: 'Synapse',     type: 'commercial', gridX: 32, gridY: 21, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
@@ -574,11 +574,11 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Gelato',      type: 'commercial', gridX: 65, gridY: 22, tint: [255, 120, 180],  sector: 'infra',  sprite: 'gelato' },
   { protocol: 'Orbit',       type: 'landmark',   gridX: 67, gridY: 25, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
 
-  // === SPONSOR LANDMARKS — Premium positions ===
-  { protocol: 'Alchemy',         type: 'landmark', gridX: 69, gridY: 19, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
-  { protocol: 'Dune',            type: 'landmark', gridX: 90, gridY: 27, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
-  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 15, gridY: 38, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
-  { protocol: 'Fhenix',          type: 'landmark', gridX: 69, gridY: 9,  tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
+  // === SPONSOR LANDMARKS — Premium positions (scaled to 256×192 grid) ===
+  { protocol: 'Alchemy',         type: 'landmark', gridX: 178, gridY: 56, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
+  { protocol: 'Dune',            type: 'landmark', gridX: 228, gridY: 72, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
+  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 51,  gridY: 96, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
+  { protocol: 'Fhenix',          type: 'landmark', gridX: 178, gridY: 34, tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
 
   // === RWA Boulevard (0-35, 30-44) ===
   { protocol: 'Ondo',        type: 'skyscraper', gridX: 3,  gridY: 32, tint: [0, 60, 120],     sector: 'rwa',    sprite: 'ondo' },
