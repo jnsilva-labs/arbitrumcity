@@ -36,11 +36,10 @@ export function computeBuildingTerritory(buildings) {
   for (const b of buildings) {
     const tier = b.sizeTier || 'medium';
     const td = SIZE_TIERS[tier] || SIZE_TIERS.medium;
-    const [fw, fh] = td.gridFootprint;
-    const halfW = Math.floor(fw / 2) + TERRITORY_BUFFER;
-    const halfH = Math.floor(fh / 2) + TERRITORY_BUFFER;
-    for (let dy = -halfH; dy <= halfH; dy++) {
-      for (let dx = -halfW; dx <= halfW; dx++) {
+    const fp = td.footprint;
+    const half = Math.floor(fp / 2) + TERRITORY_BUFFER;
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
         const fx = b.gridX + dx, fy = b.gridY + dy;
         if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
           _buildingTerritory.add(fy * GRID_COLS + fx);
@@ -50,36 +49,19 @@ export function computeBuildingTerritory(buildings) {
   }
 }
 
+// Road cell queries — now use cell types instead of row/col Sets
 export function isRoadCell(gx, gy) {
-  // Roads yield to buildings — territory cells are never road cells
-  if (_buildingTerritory.has(gy * GRID_COLS + gx)) return false;
-  return ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
+  const type = getCellType(gx, gy);
+  return type === CELL.ROAD_LANE || type === CELL.ROAD_WALK || type === CELL.PLAZA;
 }
 
 export function isArterialCell(gx, gy) {
-  return ARTERIAL_ROWS.has(gy) || ARTERIAL_COLS.has(gx);
+  // An arterial is a ROAD_LANE cell (center lane of 3-wide road)
+  return getCellType(gx, gy) === CELL.ROAD_LANE;
 }
-
-// Sidewalk cells — 1-cell buffer on each side of arterial roads only
-// Collector streets use building setbacks instead of dedicated sidewalks
-function computeSidewalks(roadSet, maxVal) {
-  const sw = new Set();
-  for (const r of roadSet) {
-    if (r - 1 >= 0) sw.add(r - 1);
-    if (r + 1 < maxVal) sw.add(r + 1);
-  }
-  // Remove cells that are themselves roads
-  for (const r of ROAD_ROWS) sw.delete(r);
-  for (const r of ROAD_COLS) sw.delete(r);
-  return sw;
-}
-// Sidewalk sets — recomputed dynamically after roads are derived from neighborhood bounds
-export let SIDEWALK_ROWS = new Set();
-export let SIDEWALK_COLS = new Set();
 
 export function isSidewalkCell(gx, gy) {
-  const isRoad = ROAD_ROWS.has(gy) || ROAD_COLS.has(gx);
-  return !isRoad && (SIDEWALK_ROWS.has(gy) || SIDEWALK_COLS.has(gx));
+  return getCellType(gx, gy) === CELL.ROAD_WALK;
 }
 
 // Footprint clearance — checks that the ENTIRE centered footprint is free of roads & other buildings
@@ -88,14 +70,12 @@ export function isSidewalkCell(gx, gy) {
 // After ALL buildings are placed, computeBuildingTerritory() marks exclusion zones,
 // and isRoadCell() automatically yields to those zones.
 export function isFootprintClear(gx, gy, tier) {
-  const [fw, fh] = SIZE_TIERS[tier].gridFootprint;
-  const halfW = Math.floor(fw / 2);
-  const halfH = Math.floor(fh / 2);
-  for (let dy = -halfH; dy <= halfH; dy++) {
-    for (let dx = -halfW; dx <= halfW; dx++) {
-      const fx = gx + dx, fy = gy + dy;
-      if (fx < 0 || fx >= GRID_COLS || fy < 0 || fy >= GRID_ROWS) return false;
-      if (grid[fy * GRID_COLS + fx]) return false;
+  const fp = SIZE_TIERS[tier].footprint;
+  const half = Math.floor(fp / 2);
+  for (let dy = -half; dy < fp - half; dy++) {
+    for (let dx = -half; dx < fp - half; dx++) {
+      const type = getCellType(gx + dx, gy + dy);
+      if (type !== CELL.EMPTY) return false;
     }
   }
   return true;
@@ -103,16 +83,14 @@ export function isFootprintClear(gx, gy, tier) {
 
 // Mark the centered footprint as occupied after placing a building
 export function markFootprint(gx, gy, building, sizeTier) {
-  grid[gy * GRID_COLS + gx] = building;
-  const [fw, fh] = SIZE_TIERS[sizeTier].gridFootprint;
-  const halfW = Math.floor(fw / 2);
-  const halfH = Math.floor(fh / 2);
-  for (let dy = -halfH; dy <= halfH; dy++) {
-    for (let dx = -halfW; dx <= halfW; dx++) {
-      if (dx === 0 && dy === 0) continue; // anchor already set
+  const fp = SIZE_TIERS[sizeTier].footprint;
+  const half = Math.floor(fp / 2);
+  for (let dy = -half; dy < fp - half; dy++) {
+    for (let dx = -half; dx < fp - half; dx++) {
       const fx = gx + dx, fy = gy + dy;
-      if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS && !grid[fy * GRID_COLS + fx]) {
-        grid[fy * GRID_COLS + fx] = building;
+      if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
+        setCellType(fx, fy, CELL.OCCUPIED);
+        buildingGrid[fy * GRID_COLS + fx] = building;
       }
     }
   }
@@ -1543,8 +1521,8 @@ function computeNeighborhoodBounds() {
     // Look up size tier from PROTOCOL_TIER_MAP, else default to 'medium'
     const tier = PROTOCOL_TIER_MAP[pb.protocol] || 'medium';
     const tierData = SIZE_TIERS[tier] || SIZE_TIERS.medium;
-    const [fw, fh] = tierData.gridFootprint;
-    footprintAreas[nhId] += fw * fh;
+    const fp = tierData.footprint;
+    footprintAreas[nhId] += fp * fp;
   }
 
   // Also count CAMPUS_BUILDINGS footprints
@@ -1552,8 +1530,8 @@ function computeNeighborhoodBounds() {
     const nhId = _sectorToId[cb.sector] || cb.sector;
     if (!(nhId in footprintAreas)) continue;
     const tierData = SIZE_TIERS[cb.sizeTier] || SIZE_TIERS.medium;
-    const [fw, fh] = tierData.gridFootprint;
-    footprintAreas[nhId] += fw * fh;
+    const fp = tierData.footprint;
+    footprintAreas[nhId] += fp * fp;
   }
 
   // Step 2: Compute target areas (footprint * densityMultiplier)
@@ -1663,117 +1641,150 @@ function computeNeighborhoodBounds() {
 }
 
 // ---------------------------------------------------------------------------
-// Derive road positions from neighborhood boundaries
+// Compute roads by marking cell types
 // ---------------------------------------------------------------------------
 
 /**
- * Compute road positions dynamically from neighborhood boundary lines.
+ * Compute roads by marking cell types directly on the grid.
+ * Roads are placed at neighborhood boundaries (arterials) and midpoints (collectors).
  *
- * 1. Arterial roads sit on the seams between neighborhoods:
- *    - Horizontal arterials at y2 + 1 (bottom boundary of each neighborhood)
- *    - Vertical arterials at x2 + 1 (right boundary of each neighborhood)
- *    - Deduplicated and clamped to grid bounds
+ * Arterials: 3-cell wide (ROAD_WALK | ROAD_LANE | ROAD_WALK)
+ * Collectors: 2-cell wide (ROAD_WALK | ROAD_LANE)
+ * Plazas: 4×4 at major intersections
  *
- * 2. Collector roads run through neighborhood midpoints:
- *    - Only placed in neighborhoods > 12 cells in that dimension
- *    - Excluded if they coincide with an arterial
- *
- * 3. Combined sets: ROAD_ROWS = arterials ∪ collectors (likewise for cols)
- *
- * @param {Object} boundsMap - Map of neighborhood id -> {x1, y1, x2, y2}
- * @returns {Object} { arterialRows, arterialCols, collectorRows, collectorCols, roadRows, roadCols } as Sets
+ * Only marks cells that are currently CELL.EMPTY (city land).
  */
-function computeRoads(boundsMap) {
-  const MIN_ROAD_DISTANCE = 4; // Minimum cells between any two roads
-  const MIN_NH_SIZE_FOR_COLLECTOR = 16; // Neighborhood must be >= 16 cells in a dimension to get a collector
+function computeRoads() {
+  const MIN_NH_SIZE_FOR_COLLECTOR = 30; // Neighborhood must be >= 30 cells in a dimension to get a collector
 
+  // Track road centerlines for intersection detection
   const arterialRows = new Set();
   const arterialCols = new Set();
 
-  // --- Pass 1: Compute all arterials (boundary seam lines) ---
-  for (const id of Object.keys(boundsMap)) {
-    const { x1, y1, x2, y2 } = boundsMap[id];
+  // --- Pass 1: Place arterial roads at neighborhood boundaries ---
+  for (const hood of NEIGHBORHOODS) {
+    const b = hood.bounds;
 
-    const hArterial = y2 + 1;
-    if (hArterial < GRID_ROWS) arterialRows.add(hArterial);
-
-    const vArterial = x2 + 1;
-    if (vArterial < GRID_COLS) arterialCols.add(vArterial);
-  }
-
-  // --- Pass 2: Compute candidate collectors, then filter by minimum distance ---
-  const candidateCollectorRows = [];
-  const candidateCollectorCols = [];
-
-  for (const id of Object.keys(boundsMap)) {
-    const { x1, y1, x2, y2 } = boundsMap[id];
-    const nhWidth  = x2 - x1 + 1;
-    const nhHeight = y2 - y1 + 1;
-
-    if (nhHeight >= MIN_NH_SIZE_FOR_COLLECTOR) {
-      const midY = Math.floor((y1 + y2) / 2);
-      if (!arterialRows.has(midY)) candidateCollectorRows.push(midY);
+    // Horizontal arterial at bottom edge of neighborhood (3-cell wide)
+    const artY = b.y2 + 1;
+    if (artY + 2 < CITY_ORIGIN_Y + CITY_ROWS) {
+      arterialRows.add(artY + 1); // centerline
+      for (let gx = b.x1; gx <= b.x2; gx++) {
+        if (getCellType(gx, artY) === CELL.EMPTY) setCellType(gx, artY, CELL.ROAD_WALK);
+        if (getCellType(gx, artY + 1) === CELL.EMPTY) setCellType(gx, artY + 1, CELL.ROAD_LANE);
+        if (getCellType(gx, artY + 2) === CELL.EMPTY) setCellType(gx, artY + 2, CELL.ROAD_WALK);
+      }
     }
 
-    if (nhWidth >= MIN_NH_SIZE_FOR_COLLECTOR) {
-      const midX = Math.floor((x1 + x2) / 2);
-      if (!arterialCols.has(midX)) candidateCollectorCols.push(midX);
+    // Vertical arterial at right edge of neighborhood (3-cell wide)
+    const artX = b.x2 + 1;
+    if (artX + 2 < CITY_ORIGIN_X + CITY_COLS) {
+      arterialCols.add(artX + 1); // centerline
+      for (let gy = b.y1; gy <= b.y2; gy++) {
+        if (getCellType(artX, gy) === CELL.EMPTY) setCellType(artX, gy, CELL.ROAD_WALK);
+        if (getCellType(artX + 1, gy) === CELL.EMPTY) setCellType(artX + 1, gy, CELL.ROAD_LANE);
+        if (getCellType(artX + 2, gy) === CELL.EMPTY) setCellType(artX + 2, gy, CELL.ROAD_WALK);
+      }
     }
   }
 
-  // Filter collectors — must be at least MIN_ROAD_DISTANCE from any existing road
-  const collectorRows = new Set();
-  for (const cr of candidateCollectorRows) {
-    const tooClose = [...arterialRows, ...collectorRows].some(r => Math.abs(r - cr) < MIN_ROAD_DISTANCE);
-    if (!tooClose) collectorRows.add(cr);
+  // --- Pass 2: Place collector roads at neighborhood midpoints (2-cell wide) ---
+  for (const hood of NEIGHBORHOODS) {
+    const b = hood.bounds;
+    const width = b.x2 - b.x1;
+    const height = b.y2 - b.y1;
+
+    // Horizontal collector at midpoint (if neighborhood tall enough)
+    if (height > MIN_NH_SIZE_FOR_COLLECTOR) {
+      const collY = Math.floor((b.y1 + b.y2) / 2);
+      // Check not too close to arterial
+      const tooCloseToArterial = [...arterialRows].some(r => Math.abs(r - collY) < 8);
+      if (!tooCloseToArterial) {
+        for (let gx = b.x1; gx <= b.x2; gx++) {
+          if (getCellType(gx, collY) === CELL.EMPTY) setCellType(gx, collY, CELL.ROAD_WALK);
+          if (getCellType(gx, collY + 1) === CELL.EMPTY) setCellType(gx, collY + 1, CELL.ROAD_LANE);
+        }
+      }
+    }
+
+    // Vertical collector at midpoint (if neighborhood wide enough)
+    if (width > MIN_NH_SIZE_FOR_COLLECTOR) {
+      const collX = Math.floor((b.x1 + b.x2) / 2);
+      // Check not too close to arterial
+      const tooCloseToArterial = [...arterialCols].some(c => Math.abs(c - collX) < 8);
+      if (!tooCloseToArterial) {
+        for (let gy = b.y1; gy <= b.y2; gy++) {
+          if (getCellType(collX, gy) === CELL.EMPTY) setCellType(collX, gy, CELL.ROAD_WALK);
+          if (getCellType(collX + 1, gy) === CELL.EMPTY) setCellType(collX + 1, gy, CELL.ROAD_LANE);
+        }
+      }
+    }
   }
 
-  const collectorCols = new Set();
-  for (const cc of candidateCollectorCols) {
-    const tooClose = [...arterialCols, ...collectorCols].some(c => Math.abs(c - cc) < MIN_ROAD_DISTANCE);
-    if (!tooClose) collectorCols.add(cc);
+  // --- Pass 3: Place plazas at arterial intersections (4×4 blocks) ---
+  for (const row of arterialRows) {
+    for (const col of arterialCols) {
+      // Mark 4×4 block centered roughly on intersection
+      for (let dy = -1; dy <= 2; dy++) {
+        for (let dx = -1; dx <= 2; dx++) {
+          const gx = col + dx, gy = row + dy;
+          const type = getCellType(gx, gy);
+          if (type === CELL.EMPTY || type === CELL.ROAD_WALK || type === CELL.ROAD_LANE) {
+            setCellType(gx, gy, CELL.PLAZA);
+          }
+        }
+      }
+    }
   }
 
-  // Build combined sets
-  const roadRows = new Set([...arterialRows, ...collectorRows]);
-  const roadCols = new Set([...arterialCols, ...collectorCols]);
-
-  // Log road coverage percentage
-  const totalCells = GRID_COLS * GRID_ROWS;
-  const roadCells = roadRows.size * GRID_COLS + roadCols.size * GRID_ROWS - roadRows.size * roadCols.size;
-  const roadPct = ((roadCells / totalCells) * 100).toFixed(1);
-  console.log(`[CityEngine] Road coverage: ${roadCells}/${totalCells} cells = ${roadPct}% (target: 18-22%)`);
-
-  return { arterialRows, arterialCols, collectorRows, collectorCols, roadRows, roadCols };
+  // Log road coverage
+  let roadCellCount = 0;
+  for (let gy = CITY_ORIGIN_Y; gy < CITY_ORIGIN_Y + CITY_ROWS; gy++) {
+    for (let gx = CITY_ORIGIN_X; gx < CITY_ORIGIN_X + CITY_COLS; gx++) {
+      const t = getCellType(gx, gy);
+      if (t === CELL.ROAD_LANE || t === CELL.ROAD_WALK || t === CELL.PLAZA) roadCellCount++;
+    }
+  }
+  const totalCityCells = CITY_COLS * CITY_ROWS;
+  const roadPct = ((roadCellCount / totalCityCells) * 100).toFixed(1);
+  console.log(`[CityEngine] Road coverage: ${roadCellCount}/${totalCityCells} city cells = ${roadPct}%`);
 }
 
-// Compute bounds and patch NEIGHBORHOODS in place
-const _computedBounds = computeNeighborhoodBounds();
-for (const n of NEIGHBORHOODS) {
-  if (_computedBounds[n.id]) {
-    n.bounds = _computedBounds[n.id];
-  }
-}
-
-// Rebuild neighborhood grid with new bounds
+// Compute bounds dynamically (optional) and rebuild neighborhood grid
+// Note: We use static bounds from NEIGHBORHOODS definition now
 _rebuildNeighborhoodGrid();
 
-// Derive road positions from the computed neighborhood boundaries
-const _roads = computeRoads(_computedBounds);
-ARTERIAL_ROWS  = _roads.arterialRows;
-ARTERIAL_COLS  = _roads.arterialCols;
-COLLECTOR_ROWS = _roads.collectorRows;
-COLLECTOR_COLS = _roads.collectorCols;
-ROAD_ROWS      = _roads.roadRows;
-ROAD_COLS      = _roads.roadCols;
+// Road computation is now done in initCity() via computeRoads()
+// which marks cell types directly. The old Set-based system is deprecated.
+// ROAD_ROWS/ROAD_COLS are computed from cell types for backwards compatibility.
 
-// Recompute sidewalks now that road positions are final
-SIDEWALK_ROWS = computeSidewalks(ARTERIAL_ROWS, GRID_ROWS);
-SIDEWALK_COLS = computeSidewalks(ARTERIAL_COLS, GRID_COLS);
+/**
+ * Rebuild ROAD_ROWS/ROAD_COLS Sets from cell types (for backwards compatibility).
+ * Called after computeRoads() marks cell types.
+ */
+function rebuildRoadSetsFromCellTypes() {
+  ROAD_ROWS = new Set();
+  ROAD_COLS = new Set();
+  ARTERIAL_ROWS = new Set();
+  ARTERIAL_COLS = new Set();
 
-// Recompute sorted road arrays for vehicle system (indexed access)
-ROAD_ROW_ARR = [...ROAD_ROWS].sort((a, b) => a - b);
-ROAD_COL_ARR = [...ROAD_COLS].sort((a, b) => a - b);
+  for (let gy = CITY_ORIGIN_Y; gy < CITY_ORIGIN_Y + CITY_ROWS; gy++) {
+    for (let gx = CITY_ORIGIN_X; gx < CITY_ORIGIN_X + CITY_COLS; gx++) {
+      const type = getCellType(gx, gy);
+      if (type === CELL.ROAD_LANE || type === CELL.ROAD_WALK || type === CELL.PLAZA) {
+        ROAD_ROWS.add(gy);
+        ROAD_COLS.add(gx);
+        if (type === CELL.ROAD_LANE) {
+          ARTERIAL_ROWS.add(gy);
+          ARTERIAL_COLS.add(gx);
+        }
+      }
+    }
+  }
+
+  ROAD_ROW_ARR = [...ROAD_ROWS].sort((a, b) => a - b);
+  ROAD_COL_ARR = [...ROAD_COLS].sort((a, b) => a - b);
+}
 
 // Recompute NEIGHBORHOOD_LANDMARKS positions with updated bounds
 for (const lm of NEIGHBORHOOD_LANDMARKS) {
@@ -1792,16 +1803,8 @@ for (const n of NEIGHBORHOODS) {
   console.log(`  ${n.id}: (${x1},${y1})-(${x2},${y2}) = ${area} cells`);
 }
 
-// Verification log -- print computed road positions
-console.log('[CityEngine] Derived road positions from neighborhood bounds:');
-console.log(`  Arterial rows (${ARTERIAL_ROWS.size}): [${[...ARTERIAL_ROWS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Arterial cols (${ARTERIAL_COLS.size}): [${[...ARTERIAL_COLS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Collector rows (${COLLECTOR_ROWS.size}): [${[...COLLECTOR_ROWS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Collector cols (${COLLECTOR_COLS.size}): [${[...COLLECTOR_COLS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Total road rows (${ROAD_ROWS.size}): [${[...ROAD_ROWS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Total road cols (${ROAD_COLS.size}): [${[...ROAD_COLS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Sidewalk rows (${SIDEWALK_ROWS.size}): [${[...SIDEWALK_ROWS].sort((a,b) => a-b).join(', ')}]`);
-console.log(`  Sidewalk cols (${SIDEWALK_COLS.size}): [${[...SIDEWALK_COLS].sort((a,b) => a-b).join(', ')}]`);
+// Road positions are computed at runtime in initCity() via computeRoads()
+// Logging happens inside computeRoads()
 
 // ---------------------------------------------------------------------------
 // Importance scoring & tier assignment
@@ -1994,6 +1997,10 @@ function initCity() {
   initZones();
   placeChainIslands();
 
+  // Compute roads (marks ROAD_LANE, ROAD_WALK, PLAZA cell types)
+  computeRoads();
+  rebuildRoadSetsFromCellTypes();
+
   // Minimal additional spacing — the footprints already provide breathing room
   // These are the minimum additional gap (in cells) between footprint edges
   const TIER_MIN_SPACING = { mega: 1, skyscraper: 1, large: 1, medium: 1, small: 0 };
@@ -2021,20 +2028,18 @@ function initCity() {
     const bounds = getNeighborhoodBounds(sector);
 
     // Calculate min edge-to-edge gap from already-placed buildings
-    // With large footprints, we measure gap between footprint edges, not center distance
-    const [curFw, curFh] = SIZE_TIERS[tier].gridFootprint;
-    const curHalfW = Math.floor(curFw / 2);
-    const curHalfH = Math.floor(curFh / 2);
+    // With square footprints, we measure gap between footprint edges, not center distance
+    const curFp = SIZE_TIERS[tier].footprint;
+    const curHalf = Math.floor(curFp / 2);
     const isTooClose = (cx, cy) => {
       for (const placed of placedProtocols) {
         const placedMinDist = TIER_MIN_SPACING[placed.tier] || 0;
         const requiredGap = Math.max(minDist, placedMinDist);
-        const [pfw, pfh] = SIZE_TIERS[placed.tier].gridFootprint;
-        const pHalfW = Math.floor(pfw / 2);
-        const pHalfH = Math.floor(pfh / 2);
+        const pFp = SIZE_TIERS[placed.tier].footprint;
+        const pHalf = Math.floor(pFp / 2);
         // Edge-to-edge gap on each axis (Chebyshev-style)
-        const gapX = Math.abs(cx - placed.gx) - curHalfW - pHalfW;
-        const gapY = Math.abs(cy - placed.gy) - curHalfH - pHalfH;
+        const gapX = Math.abs(cx - placed.gx) - curHalf - pHalf;
+        const gapY = Math.abs(cy - placed.gy) - curHalf - pHalf;
         // If either axis gap is negative, footprints overlap (isFootprintClear handles this)
         // Check if the minimum edge gap in both axes is less than required
         if (gapX < requiredGap && gapY < requiredGap) return true;
@@ -2301,7 +2306,7 @@ function initCity() {
   // Parks/open spaces provide breathing room (15% of fillers).
 
   // Step 1: Build a "no-filler zone" around every protocol building
-  // Reduced buffers from previous values — protocols already have gridFootprint clearance.
+  // Reduced buffers from previous values — protocols already have footprint clearance.
   // The city should feel PACKED, not sparse. Protocols stand out via size, not empty space.
   const PROTOCOL_BUFFER = 2;  // 2 cells of clear space around protocol buildings
   const SPONSOR_BUFFER = 3;   // 3 cells around sponsors (prominence, not emptiness)
@@ -2311,11 +2316,10 @@ function initCity() {
     const buffer = b.isSponsor ? SPONSOR_BUFFER : PROTOCOL_BUFFER;
     const tier = b.sizeTier || 'medium';
     const td = SIZE_TIERS[tier] || SIZE_TIERS.medium;
-    const [fw, fh] = td.gridFootprint;
-    const halfW = Math.floor(fw / 2) + buffer;
-    const halfH = Math.floor(fh / 2) + buffer;
-    for (let dy = -halfH; dy <= halfH; dy++) {
-      for (let dx = -halfW; dx <= halfW; dx++) {
+    const fp = td.footprint;
+    const half = Math.floor(fp / 2) + buffer;
+    for (let dy = -half; dy <= half; dy++) {
+      for (let dx = -half; dx <= half; dx++) {
         const fx = b.gridX + dx, fy = b.gridY + dy;
         if (fx >= 0 && fx < GRID_COLS && fy >= 0 && fy < GRID_ROWS) {
           noFillerZone.add(fy * GRID_COLS + fx);
