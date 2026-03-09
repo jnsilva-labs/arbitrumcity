@@ -6,9 +6,26 @@ import {
   getPedestrians, getVehicles, getBoats, SIZE_TIERS,
   NEIGHBORHOOD_STYLES, isSidewalkCell, NEIGHBORHOOD_LANDMARKS,
   ROAD_ROWS, ROAD_COLS, isArterialCell, isRoadCell,
-  tickDynamicLayer,
+  tickDynamicLayer, getAllBuildingActivity,
+  CHAIN_ISLANDS,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
+import { DayNightSystem, PHASES } from '../city/DayNightSystem';
+
+// Pre-computed sector → [r,g,b] color map (avoids per-frame NEIGHBORHOODS scan)
+const SECTOR_COLORS = {};
+for (const n of NEIGHBORHOODS) {
+  const hex = n.color || '#12AAFF';
+  SECTOR_COLORS[n.id] = [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
+}
+import {
+  getLampPositions, computeLampPositions,
+  LAMP_LIGHT_COLOR, LAMP_LIGHT_RADIUS_X, LAMP_LIGHT_RADIUS_Y, LAMP_POST_HEIGHT,
+} from '../city/StreetLamps';
 
 // ── Gas price to glow color temperature ──
 function gasToGlowColor(gasPrice) {
@@ -1218,62 +1235,65 @@ function drawDataEffects(p, building, pos, bh, tierScale, fc, dn, zoomScale) {
   }
 }
 
-// ── Day/Night Cycle ─────────────────────────────────────────────────
-// Full cycle every 5 minutes for demo impact
-const DAY_CYCLE_MS = 300_000;
+// ── Day/Night Cycle (EST-based via DayNightSystem) ──────────────────
+const dayNight = new DayNightSystem();
 
 function lerp(a, b, t) {
   return a + (b - a) * Math.max(0, Math.min(1, t));
 }
 
 function getDayNight() {
-  const t = (Date.now() / DAY_CYCLE_MS) % 1; // 0‑1 position in cycle
-  // sunHeight: -1 = midnight, +1 = noon
-  const sunHeight = Math.sin(t * Math.PI * 2 - Math.PI / 2);
-  const day = Math.max(0, sunHeight);        // 0 at night → 1 at noon
-  const night = Math.max(0, -sunHeight);      // 1 at midnight → 0 at noon
+  // Tick the real EST-based system
+  dayNight.update();
 
-  // Dawn / dusk intensity (peaks when sun near horizon)
-  const horizon = 1 - Math.abs(sunHeight);
-  const warm = Math.pow(Math.max(0, (horizon - 0.55) / 0.45), 1.4);
+  const day = dayNight.lightMultiplier;    // 0-1 where 1 = bright (noon)
+  const night = dayNight.night;            // 0-1 where 1 = dark (midnight)
+  const phaseLabel = dayNight.getPhaseLabel(); // 'DAY','NIGHT','DAWN','DUSK','EVENING'
 
-  // Is it the "rising" half (0 → 0.5) or "setting" half (0.5 → 1)?
-  const isRising = t < 0.5;
+  // Warm intensity — high during DAWN and DUSK, zero otherwise
+  let warm = 0;
+  if (dayNight.phase === PHASES.DAWN || dayNight.phase === PHASES.DUSK) {
+    warm = Math.pow(Math.sin(dayNight.phaseProgress * Math.PI), 1.4);
+  }
 
-  // Sky background — Arbitrum navy palette (brightened)
-  const bgR = lerp(22, 50, day) + warm * 45;
-  const bgG = lerp(42, 70, day) + warm * 22;
-  const bgB = lerp(69, 100, day) - warm * 10;
+  // Sky background — Arbitrum navy palette, derived from lightMultiplier + skyTint
+  const st = dayNight.skyTint;
+  const bgR = lerp(22, 50, day) + warm * 45 + st[0] * dayNight.skyAlpha * 0.15;
+  const bgG = lerp(42, 70, day) + warm * 22 + st[1] * dayNight.skyAlpha * 0.08;
+  const bgB = lerp(69, 100, day) - warm * 10 + st[2] * dayNight.skyAlpha * 0.05;
 
   // Stars fade during day, bright at night
   const starAlpha = Math.pow(night, 0.6);
 
-  // Ambient glow — Arbitrum Blue at night, warm orange at dawn/dusk (brightened)
+  // Ambient glow — Arbitrum Blue at night, warm orange at dawn/dusk
   const glowR = lerp(25, 70, day) + warm * 180;
   const glowG = lerp(140, 160, day) + warm * 70;
   const glowB = lerp(255, 200, day) - warm * 60;
   const glowIntensity = lerp(0.045, 0.025, day) + warm * 0.03;
 
-  // Ground tile brightness (brightened)
+  // Ground tile brightness
   const groundBoost = lerp(0.04, 0.10, day) + warm * 0.04;
 
   // Window glow in procedural buildings
   const windowMul = lerp(1.0, 0.25, day);
 
-  // Label for HUD
-  let phase;
-  if (day > 0.6) phase = 'DAY';
-  else if (night > 0.6) phase = 'NIGHT';
-  else if (isRising) phase = 'DAWN';
-  else phase = 'DUSK';
+  // Map EVENING to NIGHT for existing HUD consumers expecting 4 phases
+  const phase = phaseLabel === 'EVENING' ? 'NIGHT' : phaseLabel;
 
   return {
+    // Original properties (preserved for all existing consumers)
     day, night, warm, phase,
     bgR, bgG, bgB,
     starAlpha,
     glowR, glowG, glowB, glowIntensity,
     groundBoost,
     windowMul,
+    // New properties from DayNightSystem
+    skyTint: dayNight.skyTint,
+    skyAlpha: dayNight.skyAlpha,
+    lampOn: dayNight.lampOn,
+    estHour: dayNight.estHour,
+    phaseIcon: dayNight.getPhaseIcon(),
   };
 }
 
@@ -2180,6 +2200,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // Initial ground render
         renderGroundToBuffer();
 
+        // Compute street lamp positions along roads
+        computeLampPositions();
+
         // Zoom is handled via p.mouseWheel (defined after p.draw)
       };
 
@@ -2300,6 +2323,61 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.tint(groundBrightness, groundBrightness, groundBrightness + 5, 255);
           p.image(groundBufferRef.current, wb.minX, wb.minY);
           p.noTint();
+        }
+
+        // ── Sky tint overlay (EST day/night color wash) ──
+        if (dn.skyAlpha > 0.01) {
+          p.noStroke();
+          p.fill(dn.skyTint[0], dn.skyTint[1], dn.skyTint[2], dn.skyAlpha * 255);
+          p.rect(vpLeft - 100, vpTop - 100, vpRight - vpLeft + 200, vpBottom - vpTop + 200);
+        }
+
+        // ── Street lamps (glow on ground before buildings) ──
+        if (dn.lampOn > 0.05) {
+          const lamps = getLampPositions();
+          const lampAlpha = dn.lampOn * 0.25 * 255;
+          for (const lamp of lamps) {
+            if (lamp.x < vpLeft - 50 || lamp.x > vpRight + 50 ||
+                lamp.y < vpTop - 50 || lamp.y > vpBottom + 50) continue;
+            // Ground light pool
+            p.noStroke();
+            p.fill(LAMP_LIGHT_COLOR[0], LAMP_LIGHT_COLOR[1], LAMP_LIGHT_COLOR[2], lampAlpha);
+            p.ellipse(lamp.x, lamp.y, LAMP_LIGHT_RADIUS_X, LAMP_LIGHT_RADIUS_Y);
+            // Lamp post
+            p.fill(80, 80, 90);
+            p.rect(lamp.x - 1, lamp.y - LAMP_POST_HEIGHT, 2, LAMP_POST_HEIGHT);
+            // Lamp head glow
+            p.fill(LAMP_LIGHT_COLOR[0], LAMP_LIGHT_COLOR[1], LAMP_LIGHT_COLOR[2], lampAlpha * 2);
+            p.ellipse(lamp.x, lamp.y - LAMP_POST_HEIGHT, 4, 3);
+          }
+        }
+
+        // ── Chain Islands ──
+        if (scale >= 0.2) {
+          for (const island of CHAIN_ISLANDS) {
+            const iPos = worldToScreen(island.islandGx, island.islandGy);
+
+            if (iPos.x < vpLeft - 200 || iPos.x > vpRight + 200 ||
+                iPos.y < vpTop - 200 || iPos.y > vpBottom + 200) continue;
+
+            // Island base
+            p.noStroke();
+            p.fill(island.color[0], island.color[1], island.color[2], 60);
+            p.ellipse(iPos.x, iPos.y + 4, 60, 30);
+            p.fill(island.color[0] * 0.5, island.color[1] * 0.5, island.color[2] * 0.5, 180);
+            p.ellipse(iPos.x, iPos.y, 40, 20);
+
+            // Beacon light
+            const beaconAlpha = (Math.sin(fc * 0.03 + island.angle) * 0.5 + 0.5) * 200;
+            p.fill(island.color[0], island.color[1], island.color[2], beaconAlpha);
+            p.ellipse(iPos.x, iPos.y - 12, 6, 4);
+
+            // Chain label
+            p.fill(island.color[0], island.color[1], island.color[2], 200);
+            p.textAlign(p.CENTER, p.BOTTOM);
+            p.textSize(8 / scale);
+            p.text(island.label, iPos.x, iPos.y - 18);
+          }
         }
 
         // ── Ferry Boats on water ──────────────────────────────────────
@@ -2629,6 +2707,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             needsBufferRebuildRef.current = true;
           }
           const sorted = sortedBuildingsRef.current;
+          const activityStates = getAllBuildingActivity();
 
           for (const building of sorted) {
             const pos = worldToScreen(building.gridX, building.gridY);
@@ -2644,6 +2723,71 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const tierScale = td.ts;
             const scaledTileW = td.tw;
             const scaledTileH = td.th;
+
+            // ── Building Activity Glow (3-tier: dormant / active / hot) ──
+            if (building.protocol) {
+              const activity = activityStates[building.protocol] || 'dormant';
+              const hoodColor = SECTOR_COLORS[building.sector] || [18, 170, 255];
+              const bx = pos.x;
+              const by = pos.y;
+
+              if (activity === 'dormant') {
+                // At night, dark desaturation overlay on dormant buildings
+                if (dn.night > 0.3) {
+                  p.noStroke();
+                  p.fill(5, 8, 16, dn.night * 80);
+                  const tier = SIZE_TIERS[building.sizeTier || 'medium'];
+                  const w = (tier?.gridFootprint?.[0] || 1) * TILE_W * 0.7;
+                  const h = w * 0.5;
+                  p.ellipse(bx, by, w, h);
+                }
+              } else if (activity === 'active') {
+                // Warm base glow
+                const glowAlpha = 20 + dn.night * 40;
+                p.noStroke();
+                p.fill(hoodColor[0], hoodColor[1], hoodColor[2], glowAlpha);
+                p.ellipse(bx, by + 4, 40, 20);
+
+                // Window lights at night (deterministic pattern per building)
+                if (dn.night > 0.3 && scale >= 0.6) {
+                  p.fill(255, 230, 170, 60 + dn.night * 80);
+                  for (let wy = -12; wy < 0; wy += 5) {
+                    for (let wx = -6; wx <= 6; wx += 4) {
+                      const seed = ((building.gridX || 0) * 1000 + (building.gridY || 0) * 100 + (wy + 16) * 10 + (wx + 8)) * 2654435761;
+                      if ((seed & 0xFF) > 76) { // ~70% lit
+                        p.rect(bx + wx, by + wy, 2, 2);
+                      }
+                    }
+                  }
+                }
+              } else if (activity === 'hot') {
+                // Vivid glow halo
+                const glowAlpha = 40 + dn.night * 80;
+                p.noStroke();
+                p.fill(hoodColor[0], hoodColor[1], hoodColor[2], glowAlpha * 0.4);
+                p.ellipse(bx, by + 4, 70, 35);
+                p.fill(hoodColor[0], hoodColor[1], hoodColor[2], glowAlpha);
+                p.ellipse(bx, by + 4, 40, 20);
+
+                // Bright window lights (deterministic pattern per building)
+                if (dn.night > 0.2 && scale >= 0.5) {
+                  p.fill(255, 240, 200, 100 + dn.night * 100);
+                  for (let wy = -16; wy < 0; wy += 4) {
+                    for (let wx = -8; wx <= 8; wx += 3) {
+                      const seed = ((building.gridX || 0) * 1000 + (building.gridY || 0) * 100 + (wy + 20) * 10 + (wx + 10)) * 2654435761;
+                      if ((seed & 0xFF) > 38) { // ~85% lit
+                        p.rect(bx + wx, by + wy, 2, 3);
+                      }
+                    }
+                  }
+                }
+
+                // Rooftop beacon (pulsing red dot)
+                const beaconAlpha = (Math.sin(fc * 0.06) * 0.5 + 0.5) * (80 + dn.night * 175);
+                p.fill(255, 40, 40, beaconAlpha);
+                p.ellipse(bx, by - 20, 4, 3);
+              }
+            }
 
             // ── Sponsor glow (data-driven, not fake sine) ──
             if (building.isSponsor && scale >= 0.4) {

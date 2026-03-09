@@ -24,6 +24,7 @@ import HUDTopRight from './components/HUDTopRight';
 import HUDBottomLeft from './components/HUDBottomLeft';
 import HUDBottomRight from './components/HUDBottomRight';
 import MusicPlayer from './components/MusicPlayer';
+import MapLegend from './components/MapLegend';
 import useIsMobile from './hooks/useIsMobile';
 
 class NavErrorBoundary extends Component {
@@ -439,6 +440,7 @@ export default function App() {
         dexVolume24h={dune.totalDexVolume24h} stablecoinVolume24h={dune.totalStablecoinVolume24h} newWallets24h={dune.newWallets24h}
         futures={futures} />}
       {hudVisible && <HUDBottomRight events={events} />}
+      {hudVisible && <MapLegend />}
 
       {/* ── Ticker Tape (scrolling event feed) ── */}
       {hudVisible && <TickerTape
