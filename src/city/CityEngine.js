@@ -150,6 +150,35 @@ export function isLandCell(type) {
   return type === CELL.EMPTY || type === CELL.OCCUPIED;
 }
 
+// ── Zone Layout ──
+// The city is an island in an ocean with water surrounding it
+export const WATER_DEPTH = 14;        // cells of ocean on each side
+export const COAST_DEPTH = 2;         // coastline transition cells
+export const CITY_ORIGIN_X = WATER_DEPTH + COAST_DEPTH;  // 16
+export const CITY_ORIGIN_Y = WATER_DEPTH + COAST_DEPTH;  // 16
+export const CITY_COLS = GRID_COLS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 224
+export const CITY_ROWS = GRID_ROWS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 160
+
+// Helpers to convert city-local coords to grid coords
+export function cityToGrid(cx, cy) {
+  return { gx: cx + CITY_ORIGIN_X, gy: cy + CITY_ORIGIN_Y };
+}
+export function gridToCity(gx, gy) {
+  return { cx: gx - CITY_ORIGIN_X, cy: gy - CITY_ORIGIN_Y };
+}
+export function isInCity(gx, gy) {
+  return gx >= CITY_ORIGIN_X && gx < CITY_ORIGIN_X + CITY_COLS &&
+         gy >= CITY_ORIGIN_Y && gy < CITY_ORIGIN_Y + CITY_ROWS;
+}
+
+// Chain island positions (4×4 cell blocks in ocean corners)
+export const CHAIN_ISLANDS = [
+  { chain: 'ETH',  color: [100, 120, 255], gx: GRID_COLS - 8,  gy: 4,             label: 'Ethereum' },
+  { chain: 'BASE', color: [0, 82, 255],    gx: 4,              gy: 4,             label: 'Base' },
+  { chain: 'OP',   color: [255, 4, 32],    gx: GRID_COLS - 8,  gy: GRID_ROWS - 8, label: 'Optimism' },
+  { chain: 'POLY', color: [130, 71, 229],  gx: 4,              gy: GRID_ROWS - 8, label: 'Polygon' },
+];
+
 // Building visual heights for procedural fallback
 export const BUILDING_HEIGHTS = {
   residential: 48,
@@ -1912,14 +1941,62 @@ function hasAdjacentResidential(gx, gy) {
   return false;
 }
 
+// ---------------------------------------------------------------------------
+// Zone initialization — fills grid with water, coast, and city land cells
+// ---------------------------------------------------------------------------
+function initZones() {
+  // Fill entire grid with water depth based on distance from shore
+  for (let gy = 0; gy < GRID_ROWS; gy++) {
+    for (let gx = 0; gx < GRID_COLS; gx++) {
+      const distFromEdgeX = Math.min(gx, GRID_COLS - 1 - gx);
+      const distFromEdgeY = Math.min(gy, GRID_ROWS - 1 - gy);
+      const distFromEdge = Math.min(distFromEdgeX, distFromEdgeY);
+
+      if (distFromEdge < WATER_DEPTH - 2) {
+        setCellType(gx, gy, CELL.WATER_DEEP);
+      } else if (distFromEdge < WATER_DEPTH) {
+        setCellType(gx, gy, CELL.WATER_MID);
+      } else if (distFromEdge < WATER_DEPTH + 1) {
+        setCellType(gx, gy, CELL.WATER_FOAM);
+      } else if (distFromEdge < WATER_DEPTH + COAST_DEPTH) {
+        setCellType(gx, gy, CELL.COAST_SHORE);
+      } else {
+        setCellType(gx, gy, CELL.EMPTY); // city land
+      }
+    }
+  }
+
+  // Place dock zone near bridge district (south coast)
+  // Bridge district is at the south edge of the city island
+  const dockCenterX = CITY_ORIGIN_X + Math.floor(CITY_COLS * 0.3);
+  const dockY = CITY_ORIGIN_Y + CITY_ROWS; // just below city
+  for (let dy = 0; dy < 3; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      setCellType(dockCenterX + dx, dockY + dy, CELL.COAST_DOCK);
+    }
+  }
+}
+
+function placeChainIslands() {
+  for (const island of CHAIN_ISLANDS) {
+    setCellBlock(island.gx, island.gy, island.gx + 3, island.gy + 3, CELL.ISLAND);
+    // Add dock cell on the side facing the city
+    const dockX = island.gx < GRID_COLS / 2 ? island.gx + 4 : island.gx - 1;
+    const dockY = island.gy + 1;
+    setCellType(dockX, dockY, CELL.COAST_DOCK);
+  }
+}
+
 // Init — place protocol buildings + fill grid with spacing
 // ---------------------------------------------------------------------------
 function initCity() {
-  // Minimal additional spacing — the large gridFootprints already provide breathing room
+  // Initialize zones first: water, coast, city land, chain islands
+  initZones();
+  placeChainIslands();
+
+  // Minimal additional spacing — the footprints already provide breathing room
   // These are the minimum additional gap (in cells) between footprint edges
-  // With larger gridFootprints (mega=7x7, skyscraper/large=5x5), the footprint itself
-  // provides visual spacing. Only 1 additional cell gap needed between footprint edges.
-  const TIER_MIN_SPACING = { mega: 1, skyscraper: 1, large: 1, medium: 1, tiny: 0 };
+  const TIER_MIN_SPACING = { mega: 1, skyscraper: 1, large: 1, medium: 1, small: 0 };
 
   // Track placed protocol positions for spacing enforcement
   const placedProtocols = []; // { gx, gy, tier }
@@ -2713,4 +2790,3 @@ reset();
 
 // Additional named exports for tier system
 export { recalculateTiers, calculateImportanceScore, getBuildingActivity, getAllBuildingActivity };
-export { DESTINATIONS as CHAIN_ISLANDS };
