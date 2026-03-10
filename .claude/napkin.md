@@ -5,21 +5,25 @@ Every decision — placement, scale, fillers, spacing — must pass the urban pl
 
 ---
 
-## Current State (2026-03-09, session 7)
+## Current State (2026-03-10, session 11)
 
-### True Grid Overhaul (NEXT — design approved)
-- **Design doc:** `docs/plans/2026-03-09-true-grid-overhaul-design.md`
-- Grid: 256×192 (49K cells), TILE 32×16 — buildings occupy real footprints
+### Performance & Visual Polish (IMPLEMENTED — grid shrunk to 115×86)
+- **Design doc:** `docs/plans/2026-03-09-perf-and-visual-polish-design.md`
+- **Plan:** `docs/plans/2026-03-09-perf-and-visual-polish-plan.md`
+- Grid: **115×86 (9,890 cells)**, TILE 32×16 — city area 95×66 from (10,10) to (104,75)
 - Buildings: mega 8×8, skyscraper 6×6, large 4×4, medium 3×3, small 2×2
 - Roads: arterials 3-cell wide (sidewalk|lane|sidewalk), collectors 2-cell (sidewalk|lane)
 - Plazas: 4×4 at major intersections
-- Water: 12-15 cell ocean band, PixelLab tiles with 3-4 frame animation
-- Vehicles: fixed route loops (6-8 circuits), pre-computed direction per segment
-- Boats: shipping lanes to chain islands, dock zone, water-cell-only enforcement
+- Water: 8-cell ocean band, 2-cell coastline, 4 chain islands at corners
+- Vehicles: 4 route loops, direction computed from route waypoints at render time
+- Boats: 4 shipping lanes to chain islands, dock zone
 - Pedestrians: walk on ROAD_WALK cells (sidewalks), separated from vehicle lanes
-- Chain islands: PixelLab sprites at ocean corners (ETH/BASE/OP/POLY)
+- **Entity caps:** vehicles 80, pedestrians 200, boats 20, fillers 200
+- **Lamp sprites:** baked into building buffer (zero per-frame cost), glow-only at night
+- **Water animation:** static in ground buffer, dynamic overlay in Layer 2 (no buffer rebuilds)
+- **Grid shrink rationale:** 128×96 had too much empty space for ~435 buildings. 115×86 is 20% smaller, tighter city.
 
-### What's Working NOW (merged to main, commit `57cc871`)
+### What's Working NOW (feat/true-grid-overhaul branch, bugs fixed)
 - **~185 protocol buildings** placed across 15 neighborhoods
 - Day/night cycle (EST-based, 5 phases)
 - Building activity glow (dormant/active/hot)
@@ -30,12 +34,25 @@ Every decision — placement, scale, fillers, spacing — must pass the urban pl
 - **Campus buildings:** 12 _sky + 6 _mega variants near parent sponsors
 - **Neighborhood aliasing:** perps→derivatives, social→governance, ai→infra
 
+### Neighborhood Attractions (IMPLEMENTED — 2026-03-10)
+- **Design doc:** `docs/plans/2026-03-10-neighborhood-attractions-design.md`
+- **Plan:** `docs/plans/2026-03-10-neighborhood-attractions-plan.md`
+- **68 PixelLab assets:** 15 landmarks (64px) + 38 props (32px) + 15 trees (48px)
+- Each of 15 neighborhoods gets themed landmark, 2-3 props, and unique tree species
+- Landmarks: 3×3 footprint, placed near neighborhood center (Phase 1.75 in initCity)
+- Props: 1×1, spiral-placed near landmark
+- Trees: sprite-based via `getSprite()`, replaced procedural `rect()/ellipse()/triangle()` rendering
+- `NEIGHBORHOOD_ATTRACTIONS` data structure in CityEngine.js (exported)
+- 68 new entries in `buildSpriteMap()` in CityCanvas.jsx
+- Nature-kit neighborhoods use themed tree in existing furniture loop
+- Tech/urban neighborhoods get separate tree-only pass (~12% density)
+
 ### Phased Implementation Plan
 | Phase | What | Status |
 |-------|------|--------|
 | **1** | Protocols only — get scale right | ✅ User approved current scale |
 | **2** | Neighborhood-themed fillers (tiny/medium ONLY) | ⏳ NEXT |
-| **3** | Parks, trees, benches, food carts, street lamps | ⏳ Pending |
+| **3** | Parks, trees, benches, food carts, street lamps | ✅ Neighborhood attractions done |
 | **4** | Polish — pedestrians, vehicles, boats, sponsor glow | ⏳ Pending |
 
 ### PROTOCOL_TIER_MAP Distribution
@@ -50,7 +67,8 @@ Every decision — placement, scale, fillers, spacing — must pass the urban pl
 - **336 character frames** (6 types × 8 directions × 7 animations)
 - **6 environment objects** (bench, cherry-blossom, food-cart, oak-tree, pine-tree, street-lamp)
 - **4 parks, 2 iso streetlamps**
-- Sponsor sprites: 96×128px native | Protocol sprites: 64×64px native
+- **68 neighborhood attractions** (15 landmarks + 38 props + 15 trees)
+- Sponsor sprites: 96×128px native | Protocol sprites: 64×64px native | Landmarks: 64px | Props: 32px | Trees: 48px
 
 ---
 
@@ -92,6 +110,14 @@ The #1 time sink has been SIZE_TIER oscillation. Here's the full history:
 | 03-07 | self | Scale oscillation wasted hours | Go BIG first, dial back. Never tweak by tiny increments |
 | 03-08 | self | drawSponsorEffects (module-level) used tokenPricesRef (component ref) | PASS data as parameter. This is the THIRD time this bug pattern occurred. Module-level fns CANNOT access useRef vars. ALWAYS pass as params. |
 | 03-08 | self | Buildings disappeared — no visible error | ReferenceError in draw() before buffer rebuild = buildings never render. Ground renders from setup(), but buildings only render from end-of-draw() rebuild check |
+| 03-09 | self | `reset()` overwrote Uint8Array grid with `Array.fill(null)` | When grid type changes (e.g. to Uint8Array), ALL functions that reinitialize it MUST match — `new Uint8Array(N)` not `new Array(N).fill(null)`. Also reset buildingGrid separately. |
+| 03-09 | self | `tierDims` built with `{fp, tw, th}` but overlay code read `.ts` → undefined → NaN | When building a lookup dict, ensure ALL downstream consumers' expected keys are populated. The `.ts` (tierScale) key was never set. |
+| 03-09 | self | `SIZE_TIERS` had no `'tiny'` entry but filler code used `'tiny'` | When refactoring a lookup table, grep ALL usages of every key name. Fillers used `'tiny'` which the new True Grid SIZE_TIERS didn't define. |
+| 03-09 | self | `getNeighborhoodStats` used `grid[idx]` truthiness — broken with typed cells | With Uint8Array cell types, `grid[idx]` is ALWAYS truthy for non-EMPTY cells (water=5, road=2). Must check `=== CELL.OCCUPIED` explicitly. |
+| 03-09 | self | Parallel session introduced multiple interconnected bugs | When using executing-plans in parallel session, review ALL changes carefully before assuming they work. The subagent executed tasks in order but didn't catch cross-cutting issues between them. |
+| 03-09 | self | 256×192 grid too sparse — buildings looked like tiny specks | Shrunk to 128×96. When grid is large but building count is fixed (~185 protocols), density matters more than grid resolution. |
+| 03-09 | self | Vehicle route arterial detection threshold 0.5 too high for 128×96 | Arterials at neighborhood boundaries don't span full city width. Lowered to 0.25 threshold. Dynamic detection code must be recalibrated when grid dimensions change. |
+| 03-09 | self | Grid shrink requires updating ~15 constants across 4 files | When changing grid size: constants, zone depths, neighborhoods, sponsor positions, chain islands, road thresholds, filler limits, lamp spacing, vehicle route detection ALL need updating. |
 
 ## User Preferences
 - **HIGHEST quality** pixel art — reference eBoy, Waneella, Fool
@@ -134,11 +160,14 @@ The #1 time sink has been SIZE_TIER oscillation. Here's the full history:
 
 ## Architecture
 
-### Grid
-- **95×76 = 7,220 cells**, TILE_W=64, TILE_H=32
-- **Roads:** ARTERIAL_ROWS [15,30,45,60], ARTERIAL_COLS [18,36,54,75], COLLECTOR_ROWS [7,22,37,52,67], COLLECTOR_COLS [9,27,45,63,84]
-- **~1,458 road cells (20%)**, ~5,762 buildable (80%)
-- **15 neighborhoods** with geographic logic
+### Grid (TRUE GRID — 115×86)
+- **115×86 = 9,890 cells**, TILE_W=32, TILE_H=16
+- **Cell types:** Uint8Array with CELL enum (EMPTY/OCCUPIED/ROAD_LANE/ROAD_WALK/PLAZA/WATER_*/COAST_*/ISLAND)
+- **Roads:** 3-cell arterials (sidewalk|lane|sidewalk), 2-cell collectors (sidewalk|lane), 4×4 plazas
+- **Water:** 8-cell ocean band, 2-cell coastline, 4 chain islands at corners
+- **Buildings:** Footprint-based (tiny=1×1, small=2×2, medium=3×3, large=4×4, skyscraper=6×6, mega=8×8)
+- **15 neighborhoods** remapped to 95×66 city area (10,10 to 104,75)
+- **Sponsor positions:** Alchemy(93,27), Dune(85,25), Robinhood(28,40), Fhenix(93,14), GMX(69,13), LayerZero(45,27)
 
 ### Rendering (A+B Hybrid)
 - Layer 0 (ground): Off-screen buffer, redraws on pan/zoom
@@ -184,15 +213,8 @@ Vite + React 18 + p5.js v2 + Tailwind CSS v4
 
 ## What's Left To Do
 
-### TRUE GRID OVERHAUL (NEXT — long-term project)
-See design doc: `docs/plans/2026-03-09-true-grid-overhaul-design.md`
-1. New grid system (256×192, typed cells, building footprints)
-2. Road layout (3-cell arterials, 2-cell collectors, plazas)
-3. Water band (PixelLab tiles, animated, depth variants)
-4. Chain islands (PixelLab sprites at ocean corners)
-5. Vehicle route loops (6-8 fixed circuits)
-6. Boat shipping lanes + dock zone
-7. Pedestrian sidewalk separation
-8. Coastline tiles (docks, beach, rocky shore)
-9. Fillers (themed to neighborhoods, 2×2 footprint)
-10. Street furniture (parks, trees, benches on sidewalk cells)
+### TRUE GRID OVERHAUL — ✅ IMPLEMENTED (115×86)
+Grid system, roads, water, chain islands, vehicles, boats, pedestrians all working.
+**Perf & Visual Polish:** vehicle NaN fix, water buffer fix, sprite lamps, grid shrink 128×96→115×86, entity caps reduced.
+**Neighborhood attractions:** 68 PixelLab assets (landmarks, props, themed trees) placed across all 15 neighborhoods.
+**Remaining polish:** themed fillers, pedestrian/vehicle/boat animation quality.

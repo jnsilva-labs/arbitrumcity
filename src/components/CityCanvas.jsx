@@ -10,6 +10,7 @@ import {
   CHAIN_ISLANDS, CELL, getCellType,
   CITY_ORIGIN_X, CITY_ORIGIN_Y, CITY_COLS, CITY_ROWS,
   GRID_COLS, GRID_ROWS, isWaterCell,
+  NEIGHBORHOOD_ATTRACTIONS,
 } from '../city/CityEngine';
 import { getPersonality } from '../city/DistrictPersonality';
 import { DayNightSystem, PHASES } from '../city/DayNightSystem';
@@ -26,8 +27,9 @@ for (const n of NEIGHBORHOODS) {
 }
 import {
   getLampPositions, computeLampPositions,
-  LAMP_LIGHT_COLOR, LAMP_LIGHT_RADIUS_X, LAMP_LIGHT_RADIUS_Y, LAMP_POST_HEIGHT,
+  LAMP_LIGHT_COLOR, LAMP_LIGHT_RADIUS_X, LAMP_LIGHT_RADIUS_Y,
 } from '../city/StreetLamps';
+import { getVehicleRoutes } from '../city/VehicleRoutes';
 
 // ── Gas price to glow color temperature ──
 function gasToGlowColor(gasPrice) {
@@ -157,6 +159,41 @@ function buildSpriteMap() {
   for (let v = 0; v < 4; v++) map[`park_${v}`] = `/assets/buildings/iso_park_${v}.png`;
   for (let v = 0; v < 2; v++) map[`streetlamp_${v}`] = `/assets/buildings/iso_streetlamp_${v}.png`;
 
+  // ── Neighborhood attraction sprites (landmarks, props, trees) ──
+  const attractionKeys = [
+    // Landmarks (15)
+    'defi_landmark_fountain', 'lending_landmark_bank', 'derivatives_landmark_pit',
+    'options_landmark_pavilion', 'yield_landmark_greenhouse', 'bridge_landmark_lighthouse',
+    'gaming_landmark_arcade', 'infra_landmark_server', 'rwa_landmark_courthouse',
+    'governance_landmark_hall', 'staking_landmark_vault', 'aggregator_landmark_bazaar',
+    'social_landmark_amphitheater', 'ai_landmark_lab', 'perps_landmark_colosseum',
+    // Props (38)
+    'defi_prop_terminal', 'defi_prop_sculpture',
+    'lending_prop_atm', 'lending_prop_vault',
+    'derivatives_prop_meter', 'derivatives_prop_alarm',
+    'options_prop_vane', 'options_prop_board',
+    'yield_prop_basket', 'yield_prop_compost', 'yield_prop_watering',
+    'bridge_prop_anchor', 'bridge_prop_crates', 'bridge_prop_buoy',
+    'gaming_prop_cabinet', 'gaming_prop_joystick', 'gaming_prop_easel',
+    'infra_prop_dish', 'infra_prop_junction', 'infra_prop_cooling',
+    'rwa_prop_deed', 'rwa_prop_gold',
+    'governance_prop_ballot', 'governance_prop_podium', 'governance_prop_flag',
+    'staking_prop_chest', 'staking_prop_epoch',
+    'aggregator_prop_comparison', 'aggregator_prop_signpost',
+    'social_prop_bubble', 'social_prop_board', 'social_prop_selfie',
+    'ai_prop_robot', 'ai_prop_hologram', 'ai_prop_crystal',
+    'perps_prop_bell', 'perps_prop_gauge', 'perps_prop_ticker',
+    // Trees (15)
+    'defi_tree_holographic', 'lending_tree_hedge', 'derivatives_tree_candle',
+    'options_tree_bonsai', 'yield_tree_fruit', 'bridge_tree_driftwood',
+    'gaming_tree_neon_palm', 'infra_tree_circuit', 'rwa_tree_oak',
+    'governance_tree_olive', 'staking_tree_crystal', 'aggregator_tree_lantern',
+    'social_tree_cherry', 'ai_tree_binary', 'perps_tree_flame',
+  ];
+  for (const key of attractionKeys) {
+    map[key] = `/assets/buildings/iso_${key}.png`;
+  }
+
   // ── Character walk animation sprites (Pixel Lab) ──
   for (const charType of CHARACTER_TYPES) {
     for (let d = 0; d < WALK_DIRECTIONS.length; d++) {
@@ -172,12 +209,27 @@ function buildSpriteMap() {
     map[`env_${obj.id}`] = `/assets/environment/${obj.file}`;
   }
 
-  // ── Vehicle sprites ──
+  // ── Vehicle directional sprites (8 directions each) ──
+  const vehSpriteTypes = ['taxi', 'sedan', 'van', 'sports', 'bus'];
+  const dirSuffixes = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+  for (const type of vehSpriteTypes) {
+    for (const dir of dirSuffixes) {
+      map[`veh_${type}_${dir}`] = `/assets/vehicles/${type}_${dir}.png`;
+    }
+  }
+  // Legacy single-sprite fallbacks
   map['veh_sedan'] = '/assets/vehicles/sedan.png';
   map['veh_taxi'] = '/assets/vehicles/taxi.png';
   map['veh_van'] = '/assets/vehicles/van.png';
 
-  // ── Boat sprites ──
+  // ── Boat directional sprites (8 directions each) ──
+  const boatSpriteTypes = ['cargo', 'speedboat'];
+  for (const type of boatSpriteTypes) {
+    for (const dir of dirSuffixes) {
+      map[`boat_${type}_${dir}`] = `/assets/boats/${type}_${dir}.png`;
+    }
+  }
+  // Legacy single-sprite fallbacks
   map['boat_ferry'] = '/assets/boats/ferry.png';
   map['boat_bridge'] = '/assets/boats/bridge.png';
 
@@ -226,6 +278,18 @@ function movementToDirectionIndex(dx, dy) {
   const normalized = ((shifted % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); // 0 to 2PI
   const index = Math.round(normalized / (Math.PI / 4)) % 8;
   return index;
+}
+
+/**
+ * Map a movement vector (nx, ny) to a compass direction suffix for sprite lookup.
+ * Returns: 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'
+ */
+const _DIR_SUFFIXES_8 = ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'];
+function getDirectionSuffix(nx, ny) {
+  const angle = Math.atan2(ny, nx);
+  const norm = ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  const idx = Math.round(norm / (Math.PI / 4)) % 8;
+  return _DIR_SUFFIXES_8[idx];
 }
 
 // ── Neighborhood ground tint (stronger, more saturated colors) ─────
@@ -1280,9 +1344,9 @@ function getDayNight() {
 
   // Sky background — Arbitrum navy palette, derived from lightMultiplier + skyTint
   const st = dayNight.skyTint;
-  const bgR = lerp(22, 50, day) + warm * 45 + st[0] * dayNight.skyAlpha * 0.15;
-  const bgG = lerp(42, 70, day) + warm * 22 + st[1] * dayNight.skyAlpha * 0.08;
-  const bgB = lerp(69, 100, day) - warm * 10 + st[2] * dayNight.skyAlpha * 0.05;
+  const bgR = lerp(22, 50, day) + warm * 20 + st[0] * dayNight.skyAlpha * 0.10;
+  const bgG = lerp(42, 70, day) + warm * 10 + st[1] * dayNight.skyAlpha * 0.06;
+  const bgB = lerp(69, 100, day) - warm * 5  + st[2] * dayNight.skyAlpha * 0.04;
 
   // Stars fade during day, bright at night
   const starAlpha = Math.pow(night, 0.6);
@@ -1621,7 +1685,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         const roadCols = ROAD_COLS;
 
         // ── Fallback for any cells outside the grid (deep water) ──
-        // The 256×192 grid includes water/coast via cell types, but we render
+        // The 115×86 grid includes water/coast via cell types, but we render
         // a small buffer of deep water outside the grid bounds for visual continuity
         const OUTSKIRT_MARGIN = 3;
         for (let gy = -OUTSKIRT_MARGIN; gy < rows + OUTSKIRT_MARGIN; gy++) {
@@ -1633,6 +1697,9 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               checker ? [6, 15, 40, 200] : [5, 12, 35, 200], null);
           }
         }
+
+        // Get occupied cells from ref (populated by building placement)
+        const occupiedCells = occupiedCellsRef.current;
 
         // Build landmark cell lookup
         const landmarkCells = new Map();
@@ -1651,7 +1718,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
-        // ── All ground tiles (256×192 grid) ──
+        // ── All ground tiles (115×86 grid) ──
         for (let gy = 0; gy < rows; gy++) {
           for (let gx = 0; gx < cols; gx++) {
             const pos = worldToScreen(gx, gy);
@@ -1662,7 +1729,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             // Water animation: staggered frame + global offset = rippling wave effect
             const wfo = waterFrameOffsetRef.current;
             if (cellType === CELL.WATER_DEEP) {
-              const frameIdx = (gx * 3 + gy * 7 + wfo) % 4;
+              const frameIdx = 0; // Static base — animation handled in Layer 2
               const sprite = getSprite(`water/deep_${frameIdx}`);
               if (sprite) {
                 pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
@@ -1673,7 +1740,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               continue;
             }
             if (cellType === CELL.WATER_MID) {
-              const frameIdx = (gx * 5 + gy * 11 + wfo) % 4;
+              const frameIdx = 0; // Static base — animation handled in Layer 2
               const sprite = getSprite(`water/mid_${frameIdx}`);
               if (sprite) {
                 pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
@@ -1684,7 +1751,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               continue;
             }
             if (cellType === CELL.WATER_SHLW) {
-              const frameIdx = (gx * 7 + gy * 13 + wfo) % 4;
+              const frameIdx = 0; // Static base — animation handled in Layer 2
               const sprite = getSprite(`water/shallow_${frameIdx}`);
               if (sprite) {
                 pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
@@ -1695,7 +1762,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               continue;
             }
             if (cellType === CELL.WATER_FOAM) {
-              const frameIdx = (gx * 11 + gy * 17 + wfo) % 4;
+              const frameIdx = 0; // Static base — animation handled in Layer 2
               const sprite = getSprite(`water/foam_${frameIdx}`);
               if (sprite) {
                 pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
@@ -1995,36 +2062,34 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             } else if (kit === 'nature') {
               if (hash < 25) {
-                // Trees — 3 types, bigger canopies
-                const treeType = (gx + gy) % 3;
-                pg.noStroke();
-                if (treeType === 0) {
-                  // Cherry tree — pink blossoms, visible canopy
-                  pg.fill(65, 42, 28, 170);
-                  pg.rect(pos.x - 1, pos.y - 8, 2, 8);
-                  pg.fill(220, 130, 155, 170);
-                  pg.ellipse(pos.x, pos.y - 12, 14, 10);
-                  pg.fill(240, 160, 185, 130);
-                  pg.ellipse(pos.x - 2, pos.y - 15, 10, 7);
-                  pg.ellipse(pos.x + 3, pos.y - 14, 8, 6);
-                } else if (treeType === 1) {
-                  // Pine tree — tall triangular
-                  pg.fill(55, 38, 22, 170);
-                  pg.rect(pos.x - 1, pos.y - 6, 2, 6);
-                  pg.fill(12, 50, 22, 200);
-                  pg.triangle(pos.x, pos.y - 22, pos.x - 7, pos.y - 6, pos.x + 7, pos.y - 6);
-                  pg.fill(18, 65, 28, 170);
-                  pg.triangle(pos.x, pos.y - 19, pos.x - 5, pos.y - 9, pos.x + 5, pos.y - 9);
+                // Themed tree sprite per neighborhood
+                const nhId = getNeighborhoodForCell(gx, gy)?.id;
+                const treeKey = nhId && NEIGHBORHOOD_ATTRACTIONS[nhId]
+                  ? NEIGHBORHOOD_ATTRACTIONS[nhId].tree
+                  : 'yield_tree_fruit';
+                const treeSprite = getSprite(treeKey);
+                if (treeSprite) {
+                  const tw = 32;
+                  const th = (treeSprite.height / treeSprite.width) * tw;
+                  pg.image(treeSprite, pos.x - tw / 2, pos.y - th + 4, tw, th);
                 } else {
-                  // Oak tree — round layered canopy
-                  pg.fill(65, 42, 28, 170);
+                  // Procedural fallback while sprite loads
+                  const treeType = (gx + gy) % 3;
+                  pg.noStroke();
+                  pg.fill(101, 67, 33);
                   pg.rect(pos.x - 1, pos.y - 8, 2, 8);
-                  pg.fill(18, 55, 28, 180);
-                  pg.ellipse(pos.x, pos.y - 11, 14, 10);
-                  pg.fill(28, 75, 32, 150);
-                  pg.ellipse(pos.x, pos.y - 15, 10, 7);
-                  pg.fill(38, 95, 38, 120);
-                  pg.ellipse(pos.x - 2, pos.y - 17, 7, 5);
+                  if (treeType === 0) {
+                    pg.fill(34, 139, 34);
+                    pg.ellipse(pos.x, pos.y - 12, 14, 10);
+                  } else if (treeType === 1) {
+                    pg.fill(0, 100, 0);
+                    pg.triangle(pos.x - 7, pos.y - 6, pos.x + 7, pos.y - 6, pos.x, pos.y - 22);
+                  } else {
+                    pg.fill(50, 150, 50);
+                    pg.ellipse(pos.x, pos.y - 11, 12, 8);
+                    pg.fill(34, 139, 34);
+                    pg.ellipse(pos.x, pos.y - 15, 10, 7);
+                  }
                 }
               } else if (hash < 40) {
                 // Stone bench with legs
@@ -2091,17 +2156,40 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           }
         }
 
+        // ── Themed trees for tech/urban neighborhoods (separate pass) ──
+        // Nature kit already has trees at hash < 25; this adds them to other kits
+        for (let gy = 0; gy < rows; gy++) {
+          for (let gx = 0; gx < cols; gx++) {
+            if (occupiedCells.has(`${gx},${gy}`)) continue;
+            if (isRoadCell(gx, gy)) continue;
+            if (landmarkCells.has(`${gx},${gy}`)) continue;
+            const neighborhood3 = getNeighborhoodForCell(gx, gy);
+            const nId3 = neighborhood3 ? neighborhood3.id : null;
+            if (!nId3) continue;
+            const kit3 = FURNITURE_KIT[nId3] || 'urban';
+            if (kit3 === 'nature') continue; // already has trees above
+            const treeHash = (gx * 31 + gy * 97) % 100;
+            if (treeHash >= 12) continue; // ~12% density
+            const treeAttr = NEIGHBORHOOD_ATTRACTIONS[nId3];
+            if (!treeAttr) continue;
+            const treeSprite = getSprite(treeAttr.tree);
+            if (!treeSprite) continue;
+            const pos3 = worldToScreen(gx, gy);
+            const tw = 28;
+            const th = (treeSprite.height / treeSprite.width) * tw;
+            pg.image(treeSprite, pos3.x - tw / 2, pos3.y - th + 4, tw, th);
+          }
+        }
+
         pg.pop();
       }
 
-      // ── Pre-render buildings (Layer 1) to off-screen buffer ──
+      // ── Pre-render street furniture (lamps) to off-screen buffer ──
+      // Buildings are now drawn per-frame with depth sorting for proper entity occlusion.
       function renderBuildingsToBuffer() {
         const wb = worldBoundsRef.current;
         const bg = buildingBufferRef.current;
         if (!bg) return;
-
-        const currentBuildings = buildingsRef.current;
-        if (!currentBuildings || currentBuildings.length === 0) return;
 
         bg.clear();
         bg.noSmooth();
@@ -2110,48 +2198,15 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         bg.push();
         bg.translate(-wb.minX, -wb.bMinY);
 
-        // Sort buildings back-to-front
-        const sorted = [...currentBuildings].sort((a, b) => {
-          const da = a.gridX + a.gridY;
-          const db = b.gridX + b.gridY;
-          return da !== db ? da - db : a.gridX - b.gridX;
-        });
-
-        for (const building of sorted) {
-          const pos = worldToScreen(building.gridX, building.gridY);
-          const bh = BUILDING_HEIGHTS[building.type] || 80;
-          const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const footprint = td.footprint || 3;
-
-          const sprite = getSprite(building.sprite);
-
-          if (sprite) {
-            // Footprint-based scaling: sprite fits exactly within footprint width
-            // targetWidth = footprint × TILE_W (e.g., 3×32=96px for medium)
-            const targetWidth = footprint * TILE_W;
-            const scale = (targetWidth / sprite.width) * (building.scaleMod || 1);
-            const sw = sprite.width * scale;
-            const sh = sprite.height * scale;
-
-            // Sponsor buildings: always full brightness
-            if (building.isSponsor) {
-              bg.tint(255, 250, 240, 255);
-            } else {
-              bg.tint(220, 223, 228, 255); // mid-day default
-            }
-
-            bg.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - sh, sw, sh);
-            bg.noTint();
-          } else {
-            // Procedural fallback — scale height by footprint ratio
-            const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
-            const heightMod = nStyle.baseHeight || 1.0;
-            // Footprint-based height: larger footprints = taller buildings
-            const heightScale = (footprint / 3) * (building.scaleMod || 1);
-            const buildH = bh * heightScale * heightMod;
-            if (buildH > 1) {
-              drawIsoBox(bg, pos.x, pos.y, buildH, building.tint, building.activity, 0.6, building.sector, building.buildingStyle);
-            }
+        // ── Bake street lamp sprites ──
+        const lampSprite = getSprite('env_street-lamp');
+        if (lampSprite) {
+          const lamps = getLampPositions();
+          for (const lamp of lamps) {
+            const lampScale = 0.7;
+            const lw = lampSprite.width * lampScale;
+            const lh = lampSprite.height * lampScale;
+            bg.image(lampSprite, lamp.x - lw / 2, lamp.y - lh, lw, lh);
           }
         }
 
@@ -2198,8 +2253,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         fitScaleRef.current = Math.max(0.15, Math.min(0.8, fitScale));
         scaleRef.current = fitScaleRef.current;
 
-        // Cap buffer sizes — 8192 supports 256×192 grid (~7168px isometric width)
-        // New grid: (256+192) * TILE_W/2 ≈ 7168px; fits within 8192 limit
+        // Cap buffer sizes — 8192 supports up to very large grids
+        // Current grid: (115+86) * TILE_W/2 ≈ 3216px; well within limits
         const maxDim = 8192;
         const groundW = Math.min(gW, maxDim);
         const groundH = Math.min(gH, maxDim);
@@ -2230,7 +2285,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // ── Water animation: cycle frame offset every 8 frames (~4fps at 30fps) ──
         if (fc % 8 === 0) {
           waterFrameOffsetRef.current = (waterFrameOffsetRef.current + 1) % 4;
-          needsBufferRebuildRef.current = true; // Trigger ground buffer refresh
+          // NO buffer rebuild — water animation now handled in dynamic layer
         }
 
         const currentBuildings = buildingsRef.current;
@@ -2244,13 +2299,13 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // ── Background (shifts with time of day) ──
         p.background(dn.bgR, dn.bgG, dn.bgB);
 
-        // Horizon gradient during dawn/dusk
-        if (dn.warm > 0.05) {
+        // Horizon gradient during dawn/dusk (subtle warm bands)
+        if (dn.warm > 0.1) {
           p.noStroke();
           const horizonY = p.height * 0.45;
-          for (let i = 0; i < 8; i++) {
-            const frac = i / 8;
-            p.fill(255, 120 + frac * 60, 40, dn.warm * (1 - frac) * 55);
+          for (let i = 0; i < 6; i++) {
+            const frac = i / 6;
+            p.fill(200, 130 + frac * 40, 60, dn.warm * (1 - frac) * 25);
             p.rect(0, horizonY + i * 30, p.width, 30);
           }
         }
@@ -2332,10 +2387,19 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.ellipse(gridCenter.x, gridCenter.y - 40, r * 5, r * 2.5);
         }
 
-        // ── City brightness (txCount driven) ──
+        // ── City brightness (txCount driven, weather-modulated) ──
         // Floor raised to 0.7 so city is always well-lit (was 0.35 — way too dark with no data)
         const txCount = blockDataRef.current?.transactionCount || 0;
-        const cityBrightness = Math.min(1.0, 0.7 + txCount / 500);
+        let cityBrightness = Math.min(1.0, 0.7 + txCount / 500);
+        // Weather dims scene: storm → 0.6x, rain → 0.75x, clouds → 0.9x
+        {
+          const cw = weatherRef.current;
+          const wSt = cw?.getState?.() || 'clear';
+          const wIn = cw?.intensity || 0;
+          if (wSt === 'storm')       cityBrightness *= lerp(0.8, 0.55, wIn);
+          else if (wSt === 'rain')   cityBrightness *= lerp(0.9, 0.7, wIn);
+          else if (wSt === 'clouds') cityBrightness *= lerp(1.0, 0.85, wIn);
+        }
 
         // ── Layer 0: Ground buffer (pre-rendered outskirts + ground tiles) ──
         if (groundBufferRef.current) {
@@ -2346,30 +2410,79 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.noTint();
         }
 
-        // ── Sky tint overlay (EST day/night color wash) ──
-        if (dn.skyAlpha > 0.01) {
-          p.noStroke();
-          p.fill(dn.skyTint[0], dn.skyTint[1], dn.skyTint[2], dn.skyAlpha * 255);
-          p.rect(vpLeft - 100, vpTop - 100, vpRight - vpLeft + 200, vpBottom - vpTop + 200);
+        // ── Animated water overlay (Layer 2 dynamic) ──
+        {
+          const wfo = waterFrameOffsetRef.current;
+          if (wfo > 0) { // Only draw overlay when not frame 0 (frame 0 is in ground buffer)
+            p.noStroke();
+
+            for (let gy = 0; gy < rows; gy++) {
+              for (let gx = 0; gx < cols; gx++) {
+                const cellType = getCellType(gx, gy);
+                if (cellType < CELL.WATER_DEEP || cellType > CELL.WATER_FOAM) continue;
+
+                // Viewport cull
+                const pos = worldToScreen(gx, gy);
+                if (pos.x < vpLeft - TILE_W || pos.x > vpRight + TILE_W ||
+                    pos.y < vpTop - TILE_H || pos.y > vpBottom + TILE_H) continue;
+
+                // Determine water type and stagger coefficients
+                let spritePrefix, s1, s2;
+                if (cellType === CELL.WATER_DEEP)       { spritePrefix = 'water/deep_';    s1 = 3;  s2 = 7;  }
+                else if (cellType === CELL.WATER_MID)    { spritePrefix = 'water/mid_';     s1 = 5;  s2 = 11; }
+                else if (cellType === CELL.WATER_SHLW)   { spritePrefix = 'water/shallow_'; s1 = 7;  s2 = 13; }
+                else if (cellType === CELL.WATER_FOAM)   { spritePrefix = 'water/foam_';    s1 = 11; s2 = 17; }
+                else continue;
+
+                const frameIdx = (gx * s1 + gy * s2 + wfo) % 4;
+                if (frameIdx === 0) continue; // Frame 0 already in ground buffer
+
+                const sprite = getSprite(spritePrefix + frameIdx);
+                if (sprite) {
+                  p.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+                }
+              }
+            }
+          }
         }
 
-        // ── Street lamps (glow on ground before buildings) ──
-        if (dn.lampOn > 0.05) {
-          const lamps = getLampPositions();
-          const lampAlpha = dn.lampOn * 0.25 * 255;
-          for (const lamp of lamps) {
-            if (lamp.x < vpLeft - 50 || lamp.x > vpRight + 50 ||
-                lamp.y < vpTop - 50 || lamp.y > vpBottom + 50) continue;
-            // Ground light pool
+        // ── Sky tint overlay (EST day/night color wash) ──
+        // Weather suppresses warm tints: storm clouds block dawn/dusk glow
+        {
+          let effectiveSkyAlpha = dn.skyAlpha;
+          let effectiveSkyTint = dn.skyTint;
+          const cw = weatherRef.current;
+          const wSt = cw?.getState?.() || 'clear';
+          const wIn = cw?.intensity || 0;
+          if (wSt !== 'clear' && (dn.warm > 0.05)) {
+            // Suppress warm tint during bad weather — replace with cool gray
+            const suppress = wSt === 'storm' ? 0.8 : wSt === 'rain' ? 0.6 : 0.3;
+            const mix = suppress * wIn;
+            effectiveSkyTint = [
+              lerp(dn.skyTint[0], 40, mix),   // Pull R toward gray
+              lerp(dn.skyTint[1], 45, mix),   // Pull G toward gray
+              lerp(dn.skyTint[2], 55, mix),   // Pull B toward slightly blue-gray
+            ];
+            effectiveSkyAlpha *= (1 - mix * 0.5); // Also reduce alpha
+          }
+          if (effectiveSkyAlpha > 0.01) {
             p.noStroke();
+            p.fill(effectiveSkyTint[0], effectiveSkyTint[1], effectiveSkyTint[2], effectiveSkyAlpha * 255);
+            p.rect(vpLeft - 100, vpTop - 100, vpRight - vpLeft + 200, vpBottom - vpTop + 200);
+          }
+        }
+
+        // ── Street lamps (subtle ground glow only — sprites baked in building buffer) ──
+        if (dn.lampOn > 0.3) {
+          const lamps = getLampPositions();
+          const lampAlpha = dn.lampOn * 0.2 * 255;
+          p.noStroke();
+          for (const lamp of lamps) {
+            if (lamp.x < vpLeft - 30 || lamp.x > vpRight + 30 ||
+                lamp.y < vpTop - 30 || lamp.y > vpBottom + 30) continue;
+            // Subtle ground glow only — lamp sprite is in building buffer
             p.fill(LAMP_LIGHT_COLOR[0], LAMP_LIGHT_COLOR[1], LAMP_LIGHT_COLOR[2], lampAlpha);
             p.ellipse(lamp.x, lamp.y, LAMP_LIGHT_RADIUS_X, LAMP_LIGHT_RADIUS_Y);
-            // Lamp post
-            p.fill(80, 80, 90);
-            p.rect(lamp.x - 1, lamp.y - LAMP_POST_HEIGHT, 2, LAMP_POST_HEIGHT);
-            // Lamp head glow
-            p.fill(LAMP_LIGHT_COLOR[0], LAMP_LIGHT_COLOR[1], LAMP_LIGHT_COLOR[2], lampAlpha * 2);
-            p.ellipse(lamp.x, lamp.y - LAMP_POST_HEIGHT, 4, 3);
           }
         }
 
@@ -2440,11 +2553,16 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               }
             }
 
-            // ── Boat body — sprite or procedural fallback ──
-            const boatSpriteKey = bt.id === 'layerzero' || bt.id === 'stargate' ? 'boat_bridge' : 'boat_ferry';
-            const boatSprite = getSprite(boatSpriteKey);
+            // ── Boat body — directional sprite or procedural fallback ──
+            const boatDirSuffix = getDirectionSuffix(
+              Math.cos(boat.heading || 0),
+              Math.sin(boat.heading || 0)
+            );
+            const boatCategory = (bt.id === 'layerzero' || bt.id === 'stargate') ? 'cargo' : 'speedboat';
+            const boatDirKey = `boat_${boatCategory}_${boatDirSuffix}`;
+            const boatSprite = getSprite(boatDirKey);
             if (boatSprite) {
-              const bSprW = sz * 1.6;
+              const bSprW = sz * 2.0;
               const bSprH = bSprW * (boatSprite.height / boatSprite.width);
               p.image(boatSprite, bx - bSprW / 2, by - bSprH * 0.7, bSprW, bSprH);
             } else {
@@ -2477,220 +2595,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         // ── Neighborhood labels — DISABLED until city architecture is finalized ──
         // (kept for re-enable later)
 
-        // ── Pedestrians (behind buildings for depth) ──
-        const currentPedestrians = getPedestrians();
         const currentScale = scaleRef.current;
-        if (currentPedestrians && currentPedestrians.length > 0) {
-          for (let pedIdx = 0; pedIdx < currentPedestrians.length; pedIdx++) {
-            const ped = currentPedestrians[pedIdx];
-
-            // Viewport culling — skip pedestrians outside visible area
-            if (ped.x < vpLeft - 50 || ped.x > vpRight + 50 ||
-                ped.y < vpTop - 50 || ped.y > vpBottom + 50) continue;
-
-            const age = Date.now() - ped.spawnTime;
-            const fadeIn = Math.min(age / 300, 1);
-            const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 1.5;
-
-            if (currentScale >= 0.8) {
-              // ── Street LOD: Pixel Lab character sprites ──
-              const pt = ped.pedType || { bodyColor: '#888888', headColor: '#fde68a', hasHat: false, charType: 'business-person' };
-              const charType = pt.charType || 'business-person';
-
-              // Calculate direction index from movement vector
-              const ddx = ped.targetX - ped.x;
-              const ddy = ped.targetY - ped.y;
-              const dirIdx = (ddx === 0 && ddy === 0) ? 0 : movementToDirectionIndex(ddx, ddy);
-
-              // Walk animation frame (offset by ped index for variety)
-              const frameIdx = Math.floor(fc / 8 + pedIdx) % WALK_FRAME_COUNT;
-
-              // Try to get the sprite
-              const spriteKey = `char_${charType}_${dirIdx}_${frameIdx}`;
-              const sprite = getSprite(spriteKey);
-
-              if (sprite) {
-                // Draw character sprite with fade-in alpha
-                p.tint(255, 255 * fadeIn);
-                p.image(sprite, ped.x - 32, ped.y + bob - 56, 64, 64);
-                p.noTint();
-              } else {
-                // Fallback: procedural pedestrian drawing
-                const [cr, cg, cb] = hexRgb(pt.bodyColor);
-                const [hr, hg, hb] = hexRgb(pt.headColor);
-
-                const pedH = 20;
-                const pedW = 8;
-
-                // Shadow
-                p.fill(0, 0, 0, 40 * fadeIn);
-                p.noStroke();
-                p.ellipse(ped.x, ped.y + 2, pedW * 2, pedW);
-
-                // Legs (2-frame walk cycle)
-                const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
-                p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
-                p.rect(ped.x - 4 + walkPhase * 2, ped.y + bob - 6, 2, 6);
-                p.rect(ped.x + 2 - walkPhase * 2, ped.y + bob - 6, 2, 6);
-
-                // Body
-                p.fill(cr, cg, cb, 220 * fadeIn);
-                p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 6, pedW, pedH - 12);
-
-                // Head
-                p.fill(hr, hg, hb, 220 * fadeIn);
-                p.rect(ped.x - 3, ped.y + bob - pedH, 6, 6);
-
-                // Hat (if type has one)
-                if (pt.hasHat) {
-                  p.fill(cr, cg, cb, 200 * fadeIn);
-                  p.rect(ped.x - 4, ped.y + bob - pedH - 2, 8, 2);
-                }
-              }
-            } else {
-              // ── City LOD: Small dots (scaled up for visibility) ──
-              const [ncr, ncg, ncb] = hexRgb(ped.color);
-              const ps = ped.size * 1.4; // Enlarged for better visibility
-
-              p.fill(ncr, ncg, ncb, 30 * fadeIn);
-              p.noStroke();
-              p.ellipse(ped.x, ped.y + bob - 1, ps * 8, ps * 4);
-              p.fill(ncr, ncg, ncb, 200 * fadeIn);
-              p.rect(ped.x - ps, ped.y + bob - ps * 2, ps * 2, ps * 2);
-              p.fill(255, 220, 180, 200 * fadeIn);
-              p.rect(ped.x - ps * 0.6, ped.y + bob - ps * 3.2, ps * 1.2, ps * 1.0);
-            }
-          }
-        }
-
-        // ── Vehicles ──
-        const currentVehicles = getVehicles();
-        if (currentVehicles && currentVehicles.length > 0) {
-          for (const veh of currentVehicles) {
-            // Viewport culling — skip vehicles outside visible area
-            if (veh.x < vpLeft - 80 || veh.x > vpRight + 80 ||
-                veh.y < vpTop - 80 || veh.y > vpBottom + 80) continue;
-
-            const vt = veh.vehType || { id: 'sedan', bodyColor: '#44AAFF', size: 4 };
-            const [cr, cg, cb] = hexRgb(vt.bodyColor);
-            const s = veh.size;
-
-            // Direction vector for front/rear positioning
-            const ddx = veh.targetX - veh.x;
-            const ddy = veh.targetY - veh.y;
-            const dd = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
-            const nx = ddx / dd;
-            const ny = ddy / dd;
-
-            // Night intensity for headlight/brakelight glow
-            const nightGlow = dn.night;
-
-            if (currentScale >= 0.8) {
-              // ── Street LOD: Sprite or detailed procedural vehicles ──
-              const vehSpriteKey = vt.id === 'sports' ? 'veh_sedan' : `veh_${vt.id}`;
-              const vehSprite = getSprite(vehSpriteKey);
-
-              p.noStroke();
-              // Shadow
-              p.fill(0, 0, 0, 35);
-              p.ellipse(veh.x, veh.y + 2, s * 4, s * 1.5);
-
-              if (vehSprite) {
-                // Sprite-based rendering with isometric rotation
-                const vSprW = s * 3.2;
-                const vSprH = vSprW * (vehSprite.height / vehSprite.width);
-                const moveAngle = Math.atan2(ddy, ddx);
-                p.push();
-                p.translate(veh.x, veh.y - vSprH * 0.15);
-                if (ddx < 0) {
-                  // Moving left: flip sprite and compute tilt from left-facing axis
-                  p.scale(-1, 1);
-                  const tilt = moveAngle > 0 ? (Math.PI - moveAngle) : -(Math.PI + moveAngle);
-                  p.rotate(tilt);
-                } else {
-                  // Moving right: rotate sprite to match movement direction
-                  p.rotate(moveAngle);
-                }
-                p.image(vehSprite, -vSprW / 2, -vSprH / 2, vSprW, vSprH);
-                p.pop();
-              } else {
-                // Procedural fallback
-                const bw = s * 1.5;
-                const bh = s * 0.75;
-                p.fill(cr, cg, cb, 230);
-                p.beginShape();
-                p.vertex(veh.x, veh.y - bh);
-                p.vertex(veh.x + bw, veh.y);
-                p.vertex(veh.x, veh.y + bh);
-                p.vertex(veh.x - bw, veh.y);
-                p.endShape(p.CLOSE);
-                const roofOff = s * 0.4;
-                const rw = bw * 0.6;
-                const rh = bh * 0.6;
-                p.fill(cr + 30, cg + 30, cb + 30, 200);
-                p.beginShape();
-                p.vertex(veh.x, veh.y - roofOff - rh);
-                p.vertex(veh.x + rw, veh.y - roofOff);
-                p.vertex(veh.x, veh.y - roofOff + rh);
-                p.vertex(veh.x - rw, veh.y - roofOff);
-                p.endShape(p.CLOSE);
-                p.fill(160, 210, 255, 160);
-                const wsW = rw * 0.5;
-                const wsH = rh * 0.4;
-                p.beginShape();
-                p.vertex(veh.x, veh.y - roofOff - wsH);
-                p.vertex(veh.x + wsW, veh.y - roofOff);
-                p.vertex(veh.x, veh.y - roofOff + wsH);
-                p.vertex(veh.x - wsW, veh.y - roofOff);
-                p.endShape(p.CLOSE);
-              }
-
-              // Headlights (always rendered — overlay on sprite too)
-              const bw = s * 1.5;
-              const bh = s * 0.75;
-              const hlAlpha = 150 + nightGlow * 105;
-              const hlGlowSize = 3 + nightGlow * 5;
-              const frontX = veh.x + nx * bw * 0.8;
-              const frontY = veh.y + ny * bh * 0.8;
-              if (nightGlow > 0.1) {
-                p.fill(255, 240, 180, nightGlow * 40);
-                p.ellipse(frontX + nx * hlGlowSize, frontY + ny * hlGlowSize, hlGlowSize * 3, hlGlowSize * 1.5);
-              }
-              p.fill(255, 240, 180, hlAlpha);
-              p.ellipse(frontX - ny * 1.5, frontY + nx * 1.5, 2, 2);
-              p.ellipse(frontX + ny * 1.5, frontY - nx * 1.5, 2, 2);
-              // Brake lights
-              const rearX = veh.x - nx * bw * 0.8;
-              const rearY = veh.y - ny * bh * 0.8;
-              const blAlpha = 120 + nightGlow * 80;
-              p.fill(255, 30, 30, blAlpha);
-              p.ellipse(rearX - ny * 1.5, rearY + nx * 1.5, 1.5, 1.5);
-              p.ellipse(rearX + ny * 1.5, rearY - nx * 1.5, 1.5, 1.5);
-
-            } else {
-              // ── City LOD: Simple dot + glow ──
-              p.noStroke();
-
-              // Shadow beneath vehicle
-              p.fill(0, 0, 0, 40);
-              p.ellipse(veh.x, veh.y + 2, s * 1.2, s * 0.4);
-
-              // Headlight glow (brighter at night)
-              const glowA = 30 + nightGlow * 30;
-              p.fill(255, 240, 180, glowA);
-              p.ellipse(veh.x, veh.y, s * 5, s * 2.5);
-
-              // Simple body diamond using type color
-              p.fill(cr, cg, cb, 220);
-              p.beginShape();
-              p.vertex(veh.x, veh.y - 2);
-              p.vertex(veh.x + s, veh.y);
-              p.vertex(veh.x, veh.y + 2);
-              p.vertex(veh.x - s, veh.y);
-              p.endShape(p.CLOSE);
-            }
-          }
-        }
 
         // ── Layer 1: Building buffer (pre-rendered building sprites) ──
         if (buildingBufferRef.current) {
@@ -2701,15 +2606,205 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           p.noTint();
         }
 
-        // ── Layer 2: Dynamic building overlays (glows, labels, effects) ──
+        // ── Depth-sorted rendering: buildings + entities interleaved for proper occlusion ──
+        // Entity collection + helpers (defined at draw scope, used in building loop below)
+        const _depthEntities = [];
+        let _eIdx = 0;
+        const _bldgBrightness = lerp(190, 255, dn.day) * cityBrightness / 255;
+
+        // Collect visible pedestrians
+        {
+          const peds = getPedestrians();
+          if (peds) {
+            for (let i = 0; i < peds.length; i++) {
+              const ped = peds[i];
+              if (ped.x < vpLeft - 50 || ped.x > vpRight + 50 ||
+                  ped.y < vpTop - 50 || ped.y > vpBottom + 50) continue;
+              _depthEntities.push({ t: 0, y: ped.y, d: ped, i });
+            }
+          }
+        }
+
+        // Collect visible vehicles + build route map
+        let _vehRouteMap = {};
+        {
+          const vehs = getVehicles();
+          if (vehs && vehs.length > 0) {
+            const routes = getVehicleRoutes();
+            for (const r of routes) _vehRouteMap[r.name] = r;
+            for (const veh of vehs) {
+              if (veh.x < vpLeft - 80 || veh.x > vpRight + 80 ||
+                  veh.y < vpTop - 80 || veh.y > vpBottom + 80) continue;
+              _depthEntities.push({ t: 1, y: veh.y, d: veh });
+            }
+          }
+        }
+
+        _depthEntities.sort((a, b) => a.y - b.y);
+
+        // Helper: draw one pedestrian
+        const _drawPed = (ped, pedIdx) => {
+          const age = Date.now() - ped.spawnTime;
+          const fadeIn = Math.min(age / 300, 1);
+          const bob = Math.sin(fc * 0.15 + ped.x * 0.01) * 0.5;
+          if (currentScale >= 0.8) {
+            const pt = ped.pedType || { bodyColor: '#888888', headColor: '#fde68a', hasHat: false, charType: 'business-person' };
+            const charType = pt.charType || 'business-person';
+            const ddx = ped.targetX - ped.x;
+            const ddy = ped.targetY - ped.y;
+            const dirIdx = (ddx === 0 && ddy === 0) ? 0 : movementToDirectionIndex(ddx, ddy);
+            const frameIdx = Math.floor(fc / 8 + pedIdx) % WALK_FRAME_COUNT;
+            const spriteKey = `char_${charType}_${dirIdx}_${frameIdx}`;
+            const sprite = getSprite(spriteKey);
+            if (sprite) {
+              const pedSprW = 18;
+              const pedSprH = pedSprW * (sprite.height / sprite.width);
+              p.tint(255, 255 * fadeIn);
+              p.image(sprite, ped.x - pedSprW / 2, ped.y + bob - pedSprH * 0.8, pedSprW, pedSprH);
+              p.noTint();
+            } else {
+              const [cr, cg, cb] = hexRgb(pt.bodyColor);
+              const [hr, hg, hb] = hexRgb(pt.headColor);
+              const pedH = 10, pedW = 4;
+              p.fill(0, 0, 0, 40 * fadeIn); p.noStroke();
+              p.ellipse(ped.x, ped.y + 1, pedW * 2, pedW);
+              const walkPhase = Math.sin(fc * 0.2 + ped.x * 0.05);
+              p.fill(cr * 0.6, cg * 0.6, cb * 0.6, 200 * fadeIn);
+              p.rect(ped.x - 2 + walkPhase, ped.y + bob - 3, 1, 3);
+              p.rect(ped.x + 1 - walkPhase, ped.y + bob - 3, 1, 3);
+              p.fill(cr, cg, cb, 220 * fadeIn);
+              p.rect(ped.x - pedW / 2, ped.y + bob - pedH + 3, pedW, pedH - 6);
+              p.fill(hr, hg, hb, 220 * fadeIn);
+              p.rect(ped.x - 2, ped.y + bob - pedH, 3, 3);
+              if (pt.hasHat) {
+                p.fill(cr, cg, cb, 200 * fadeIn);
+                p.rect(ped.x - 2, ped.y + bob - pedH - 1, 4, 1);
+              }
+            }
+          } else {
+            const [ncr, ncg, ncb] = hexRgb(ped.color);
+            const ps = 1.5;
+            p.fill(ncr, ncg, ncb, 30 * fadeIn); p.noStroke();
+            p.ellipse(ped.x, ped.y + bob, ps * 3, ps * 1.5);
+            p.fill(ncr, ncg, ncb, 200 * fadeIn);
+            p.rect(ped.x - ps * 0.5, ped.y + bob - ps * 2, ps, ps * 2);
+            p.fill(255, 220, 180, 200 * fadeIn);
+            p.rect(ped.x - ps * 0.4, ped.y + bob - ps * 2.8, ps * 0.8, ps * 0.8);
+          }
+        };
+
+        // Helper: draw one vehicle
+        const _drawVeh = (veh) => {
+          const vt = veh.vehType || { id: 'sedan', bodyColor: '#44AAFF', size: 4 };
+          const [cr, cg, cb] = hexRgb(vt.bodyColor);
+          const s = veh.size;
+          let nx = 0, ny = 0;
+          {
+            const route = _vehRouteMap[veh.routeName];
+            if (route && route.cells && route.cells.length > 1) {
+              const nextIdx = (veh.routeIdx + 1) % route.cells.length;
+              const target = route.cells[nextIdx];
+              const ddx = target.x - veh.x;
+              const ddy = target.y - veh.y;
+              const dd = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+              nx = ddx / dd; ny = ddy / dd;
+            } else {
+              nx = Math.cos(veh.heading || 0); ny = Math.sin(veh.heading || 0);
+            }
+          }
+          const nightGlow = dn.night;
+          if (currentScale >= 0.8) {
+            const dirSuffix = getDirectionSuffix(nx, ny);
+            const vehDirKey = `veh_${vt.id}_${dirSuffix}`;
+            const vehSprite = getSprite(vehDirKey);
+            p.noStroke();
+            p.fill(0, 0, 0, 35);
+            p.ellipse(veh.x, veh.y + 2, s * 4, s * 1.5);
+            if (vehSprite) {
+              const vSprW = s * 3.5;
+              const vSprH = vSprW * (vehSprite.height / vehSprite.width);
+              p.image(vehSprite, veh.x - vSprW / 2, veh.y - vSprH * 0.7, vSprW, vSprH);
+            } else {
+              const bodyLen = s * 1.8;
+              const bodyWid = s * 0.7;
+              const px = -ny, py = nx;
+              const fx = veh.x + nx * bodyLen * 0.5;
+              const fy = veh.y + ny * bodyLen * 0.5;
+              const rx = veh.x + px * bodyWid * 0.5;
+              const ry = veh.y + py * bodyWid * 0.5;
+              const bkx = veh.x - nx * bodyLen * 0.5;
+              const bky = veh.y - ny * bodyLen * 0.5;
+              const lx = veh.x - px * bodyWid * 0.5;
+              const ly = veh.y - py * bodyWid * 0.5;
+              p.fill(cr, cg, cb, 230);
+              p.beginShape();
+              p.vertex(fx, fy); p.vertex(rx, ry); p.vertex(bkx, bky); p.vertex(lx, ly);
+              p.endShape(p.CLOSE);
+              const roofOff = s * 0.35;
+              const roofScale = 0.55;
+              p.fill(cr + 30, cg + 30, cb + 30, 200);
+              p.beginShape();
+              p.vertex(veh.x + nx * bodyLen * 0.25, veh.y + ny * bodyLen * 0.25 - roofOff);
+              p.vertex(veh.x + px * bodyWid * roofScale * 0.5, veh.y + py * bodyWid * roofScale * 0.5 - roofOff);
+              p.vertex(veh.x - nx * bodyLen * 0.25, veh.y - ny * bodyLen * 0.25 - roofOff);
+              p.vertex(veh.x - px * bodyWid * roofScale * 0.5, veh.y - py * bodyWid * roofScale * 0.5 - roofOff);
+              p.endShape(p.CLOSE);
+              p.fill(160, 210, 255, 160);
+              const wScale = 0.35;
+              p.beginShape();
+              p.vertex(veh.x + nx * bodyLen * 0.2, veh.y + ny * bodyLen * 0.2 - roofOff);
+              p.vertex(veh.x + px * bodyWid * wScale * 0.5, veh.y + py * bodyWid * wScale * 0.5 - roofOff);
+              p.vertex(veh.x - nx * bodyLen * 0.05, veh.y - ny * bodyLen * 0.05 - roofOff);
+              p.vertex(veh.x - px * bodyWid * wScale * 0.5, veh.y - py * bodyWid * wScale * 0.5 - roofOff);
+              p.endShape(p.CLOSE);
+            }
+            const bw = s * 1.5, bh2 = s * 0.75;
+            const hlAlpha = 150 + nightGlow * 105;
+            const hlGlowSize = 3 + nightGlow * 5;
+            const frontX = veh.x + nx * bw * 0.8;
+            const frontY = veh.y + ny * bh2 * 0.8;
+            if (nightGlow > 0.1) {
+              p.fill(255, 240, 180, nightGlow * 40);
+              p.ellipse(frontX + nx * hlGlowSize, frontY + ny * hlGlowSize, hlGlowSize * 3, hlGlowSize * 1.5);
+            }
+            p.fill(255, 240, 180, hlAlpha);
+            p.ellipse(frontX - ny * 1.5, frontY + nx * 1.5, 2, 2);
+            p.ellipse(frontX + ny * 1.5, frontY - nx * 1.5, 2, 2);
+            const rearX = veh.x - nx * bw * 0.8;
+            const rearY = veh.y - ny * bh2 * 0.8;
+            const blAlpha = 120 + nightGlow * 80;
+            p.fill(255, 30, 30, blAlpha);
+            p.ellipse(rearX - ny * 1.5, rearY + nx * 1.5, 1.5, 1.5);
+            p.ellipse(rearX + ny * 1.5, rearY - nx * 1.5, 1.5, 1.5);
+          } else {
+            p.noStroke();
+            p.fill(0, 0, 0, 40);
+            p.ellipse(veh.x, veh.y + 2, s * 1.2, s * 0.4);
+            const glowA = 30 + nightGlow * 30;
+            p.fill(255, 240, 180, glowA);
+            p.ellipse(veh.x + nx * s * 1.5, veh.y + ny * s * 1.5, s * 3, s * 1.5);
+            const bl = s * 0.8, bwd = s * 0.3;
+            const ppx = -ny, ppy = nx;
+            p.fill(cr, cg, cb, 220);
+            p.beginShape();
+            p.vertex(veh.x + nx * bl, veh.y + ny * bl);
+            p.vertex(veh.x + ppx * bwd, veh.y + ppy * bwd);
+            p.vertex(veh.x - nx * bl, veh.y - ny * bl);
+            p.vertex(veh.x - ppx * bwd, veh.y - ppy * bwd);
+            p.endShape(p.CLOSE);
+          }
+        };
+
+        const _drawEntity = (e) => { if (e.t === 0) _drawPed(e.d, e.i); else _drawVeh(e.d); };
+
         const bldgMargin = 1200;
         const tierDims = {};
-        for (const tierName of ['tiny', 'medium', 'large', 'skyscraper', 'mega']) {
+        for (const tierName of ['tiny', 'small', 'medium', 'large', 'skyscraper', 'mega']) {
           const td = SIZE_TIERS[tierName];
-          const ts = td.spriteScale;
+          const fp = td.footprint || 3;
           // tw/th estimate building footprint in world space for overlay positioning
-          // Use spriteScale for overlay positioning — approximate with typical sprite dims
-          tierDims[tierName] = { ts, tw: TILE_W * ts, th: TILE_H * ts };
+          // ts = tierScale: ratio of footprint to a reference size (medium=3) for effect scaling
+          tierDims[tierName] = { fp, tw: TILE_W * fp, th: TILE_H * fp, ts: fp / 3 };
         }
 
         if (currentBuildings && currentBuildings.length > 0) {
@@ -2739,6 +2834,35 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               continue;
             }
 
+            // Draw entities BEHIND this building (lower isometric depth)
+            while (_eIdx < _depthEntities.length && _depthEntities[_eIdx].y < pos.y) {
+              _drawEntity(_depthEntities[_eIdx]);
+              _eIdx++;
+            }
+
+            // Draw building sprite (per-frame for depth-sorted occlusion)
+            {
+              const footprint = SIZE_TIERS[building.sizeTier || 'medium']?.footprint || 3;
+              const bldgSprite = getSprite(building.sprite);
+              if (bldgSprite) {
+                const targetWidth = footprint * TILE_W;
+                const sprScale = (targetWidth / bldgSprite.width) * (building.scaleMod || 1);
+                const sw = bldgSprite.width * sprScale;
+                const sh = bldgSprite.height * sprScale;
+                const btr = building.isSponsor ? 255 : 220;
+                const btg = building.isSponsor ? 250 : 223;
+                const btb = building.isSponsor ? 240 : 228;
+                p.tint(
+                  Math.floor(btr * _bldgBrightness),
+                  Math.floor(btg * _bldgBrightness),
+                  Math.floor(btb * _bldgBrightness),
+                  255
+                );
+                p.image(bldgSprite, pos.x - sw / 2, pos.y + TILE_H / 2 - sh, sw, sh);
+                p.noTint();
+              }
+            }
+
             const bh = BUILDING_HEIGHTS[building.type] || 80;
             const td = tierDims[building.sizeTier || 'medium'] || tierDims.medium;
             const tierScale = td.ts;
@@ -2758,7 +2882,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
                   p.noStroke();
                   p.fill(5, 8, 16, dn.night * 80);
                   const tier = SIZE_TIERS[building.sizeTier || 'medium'];
-                  const w = (tier?.gridFootprint?.[0] || 1) * TILE_W * 0.7;
+                  const w = (tier?.footprint || 3) * TILE_W * 0.7;
                   const h = w * 0.5;
                   p.ellipse(bx, by, w, h);
                 }
@@ -2914,6 +3038,12 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
             // ── Data-driven visual effects ──
             drawDataEffects(p, building, pos, bh, tierScale, fc, dn, scale);
+          }
+
+          // Draw remaining entities in front of all buildings
+          while (_eIdx < _depthEntities.length) {
+            _drawEntity(_depthEntities[_eIdx]);
+            _eIdx++;
           }
         }
 
@@ -3124,7 +3254,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
               if (pos.x < vpLeft - 100 || pos.x > vpRight + 100 ||
                   pos.y < vpTop - 200 || pos.y > vpBottom + 100) continue;
 
-              const bh = (BUILDING_HEIGHTS[building.sizeTier] || 40) * (building.tierScale || 1);
+              const bh = (BUILDING_HEIGHTS[building.type] || 80) * ((SIZE_TIERS[building.sizeTier || 'medium']?.footprint || 3) / 3);
               // Flicker effect at high gas
               const flicker = gasPrice > 0.1 ? (0.7 + 0.3 * Math.sin(fc * 0.3 + bi * 1.7)) : 1;
               const finalAlpha = glowAlpha * flicker * dn.windowMul;
@@ -3447,15 +3577,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const pos = worldToScreen(b.gridX, b.gridY);
             let bx1, by1, bx2, by2;
             if (sprite) {
-              const sw = sprite.width * td.spriteScale * 0.7;
-              const sh = sprite.height * td.spriteScale;
+              const fp = td.footprint || 3;
+              const scale = (fp * TILE_W) / sprite.width;
+              const sw = sprite.width * scale * 0.7;
+              const sh = sprite.height * scale;
               bx1 = pos.x - sw / 2;
               by1 = pos.y + TILE_H / 2 - sh;
               bx2 = pos.x + sw / 2;
               by2 = pos.y + TILE_H / 2;
             } else {
-              const [fw, fh] = td.gridFootprint;
-              const halfW = Math.floor(fw / 2);
+              const fp = td.footprint || 3;
+              const halfW = Math.floor(fp / 2);
               bx1 = pos.x - halfW * TILE_W;
               by1 = pos.y - 200;
               bx2 = pos.x + halfW * TILE_W;
@@ -3556,16 +3688,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           let bx1, by1, bx2, by2;
           if (sprite) {
             // Use 70% of sprite width to tighten bbox (sprites have transparent edges)
-            const sw = sprite.width * td.spriteScale * 0.7;
-            const sh = sprite.height * td.spriteScale;
+            const fp = td.footprint || 3;
+            const scale = (fp * TILE_W) / sprite.width;
+            const sw = sprite.width * scale * 0.7;
+            const sh = sprite.height * scale;
             bx1 = pos.x - sw / 2;
             by1 = pos.y + TILE_H / 2 - sh;
             bx2 = pos.x + sw / 2;
             by2 = pos.y + TILE_H / 2;
           } else {
-            const [fw, fh] = td.gridFootprint;
-            const halfW = Math.floor(fw / 2);
-            const halfH = Math.floor(fh / 2);
+            const fp = td.footprint || 3;
+            const halfW = Math.floor(fp / 2);
             bx1 = pos.x - halfW * TILE_W;
             by1 = pos.y - 200;
             bx2 = pos.x + halfW * TILE_W;

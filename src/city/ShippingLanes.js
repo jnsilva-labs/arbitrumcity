@@ -1,6 +1,7 @@
 // ShippingLanes.js
 // Defines shipping lanes from dock zone to chain islands.
 // Boats follow these lanes for realistic harbor traffic.
+// All lanes route through WATER cells — never through the city.
 
 import {
   CHAIN_ISLANDS, getCellType, CELL, worldToScreen,
@@ -41,38 +42,63 @@ function findDockZone() {
   };
 }
 
+// Build waypoints that route AROUND the city through water.
+// Northern islands (gy < city midpoint) need to go around the coast edge,
+// not straight through the city.
+function buildWaypointsToIsland(dockGx, dockGy, islandGx, islandGy) {
+  const cityTop = CITY_ORIGIN_Y - 1;    // Top edge of city + coast
+  const cityBot = CITY_ORIGIN_Y + CITY_ROWS + 1; // Bottom edge
+  const cityLeft = CITY_ORIGIN_X - 1;   // Left edge
+  const cityRight = CITY_ORIGIN_X + CITY_COLS + 1; // Right edge
+
+  const isNorth = islandGy < CITY_ORIGIN_Y + CITY_ROWS / 2;
+  const isEast = islandGx > GRID_COLS / 2;
+
+  const wp = [{ gx: dockGx, gy: dockGy }];
+
+  if (isNorth) {
+    // Island is north of city — must route around a side edge
+    if (isEast) {
+      // ETH (NE corner): dock → SE corner of water → east edge → NE → island
+      wp.push({ gx: cityRight + 2, gy: cityBot + 2 });  // SE water corner
+      wp.push({ gx: GRID_COLS - 3, gy: cityBot + 2 });  // Far east, south of city
+      wp.push({ gx: GRID_COLS - 3, gy: cityTop - 2 });  // Far east, north of city
+    } else {
+      // BASE (NW corner): dock → SW corner of water → west edge → NW → island
+      wp.push({ gx: cityLeft - 2, gy: cityBot + 2 });   // SW water corner
+      wp.push({ gx: 3, gy: cityBot + 2 });               // Far west, south of city
+      wp.push({ gx: 3, gy: cityTop - 2 });               // Far west, north of city
+    }
+  } else {
+    // Island is south of city — direct route through southern water is fine
+    // Just add a midpoint for smoother sailing
+    const midGx = Math.round((dockGx + islandGx) / 2);
+    const midGy = Math.round((dockGy + islandGy) / 2);
+    wp.push({ gx: midGx, gy: midGy });
+  }
+
+  wp.push({ gx: islandGx, gy: islandGy });
+  return wp;
+}
+
 export function computeShippingLanes() {
   DOCK_ZONE = findDockZone();
-  const dockPos = worldToScreen(DOCK_ZONE.gx, DOCK_ZONE.gy);
 
   SHIPPING_LANES = CHAIN_ISLANDS.map(island => {
     const islandCenterGx = island.gx + 2;
     const islandCenterGy = island.gy + 2;
-    const islandPos = worldToScreen(islandCenterGx, islandCenterGy);
 
-    // Build waypoints from dock to island through water
-    // Add a midpoint for smoother sailing
-    const midGx = Math.round((DOCK_ZONE.gx + islandCenterGx) / 2);
-    const midGy = Math.round((DOCK_ZONE.gy + islandCenterGy) / 2);
-    const midPos = worldToScreen(midGx, midGy);
+    // Build waypoints that route around the city through water
+    const gridWaypoints = buildWaypointsToIsland(
+      DOCK_ZONE.gx, DOCK_ZONE.gy,
+      islandCenterGx, islandCenterGy,
+    );
 
-    // For corner islands, add a second midpoint for a curved path
-    const waypoints = [
-      { x: dockPos.x, y: dockPos.y, gx: DOCK_ZONE.gx, gy: DOCK_ZONE.gy },
-    ];
-
-    // Add intermediate waypoint for longer routes
-    const totalDist = Math.abs(islandCenterGx - DOCK_ZONE.gx) + Math.abs(islandCenterGy - DOCK_ZONE.gy);
-    if (totalDist > 100) {
-      // Add an extra waypoint for very long routes
-      const quarterGx = Math.round(DOCK_ZONE.gx + (islandCenterGx - DOCK_ZONE.gx) * 0.33);
-      const quarterGy = Math.round(DOCK_ZONE.gy + (islandCenterGy - DOCK_ZONE.gy) * 0.33);
-      const quarterPos = worldToScreen(quarterGx, quarterGy);
-      waypoints.push({ x: quarterPos.x, y: quarterPos.y, gx: quarterGx, gy: quarterGy });
-    }
-
-    waypoints.push({ x: midPos.x, y: midPos.y, gx: midGx, gy: midGy });
-    waypoints.push({ x: islandPos.x, y: islandPos.y, gx: islandCenterGx, gy: islandCenterGy });
+    // Convert grid coords to screen coords
+    const waypoints = gridWaypoints.map(wp => {
+      const pos = worldToScreen(wp.gx, wp.gy);
+      return { x: pos.x, y: pos.y, gx: wp.gx, gy: wp.gy };
+    });
 
     return {
       chain: island.chain,

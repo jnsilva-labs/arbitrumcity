@@ -1,13 +1,13 @@
 // CityEngine.js — Arbitrum Metropolis engine
-// 256x192 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
+// 115x86 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 import { computeVehicleRoutes, getVehicleRoutes } from './VehicleRoutes.js';
 import { computeShippingLanes, getShippingLanes, getDockZone } from './ShippingLanes.js';
 
-// Grid dimensions — true spatial grid (256×192) where buildings occupy real cell footprints
-export const GRID_COLS = 256;
-export const GRID_ROWS = 192;
+// Grid dimensions — true spatial grid (115×86) where buildings occupy real cell footprints
+export const GRID_COLS = 115;
+export const GRID_ROWS = 86;
 
 // Road hierarchy — SACRED, no buildings ever placed here
 // Derived dynamically from neighborhood boundaries by computeRoads()
@@ -101,12 +101,12 @@ export function isLandCell(type) {
 
 // ── Zone Layout ──
 // The city is an island in an ocean with water surrounding it
-export const WATER_DEPTH = 14;        // cells of ocean on each side
+export const WATER_DEPTH = 8;         // cells of ocean on each side
 export const COAST_DEPTH = 2;         // coastline transition cells
-export const CITY_ORIGIN_X = WATER_DEPTH + COAST_DEPTH;  // 16
-export const CITY_ORIGIN_Y = WATER_DEPTH + COAST_DEPTH;  // 16
-export const CITY_COLS = GRID_COLS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 224
-export const CITY_ROWS = GRID_ROWS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 160
+export const CITY_ORIGIN_X = WATER_DEPTH + COAST_DEPTH;  // 10
+export const CITY_ORIGIN_Y = WATER_DEPTH + COAST_DEPTH;  // 10
+export const CITY_COLS = GRID_COLS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 95
+export const CITY_ROWS = GRID_ROWS - 2 * (WATER_DEPTH + COAST_DEPTH);  // 66
 
 // Helpers to convert city-local coords to grid coords
 export function cityToGrid(cx, cy) {
@@ -122,10 +122,10 @@ export function isInCity(gx, gy) {
 
 // Chain island positions (4×4 cell blocks in ocean corners)
 export const CHAIN_ISLANDS = [
-  { chain: 'ETH',  color: [100, 120, 255], gx: GRID_COLS - 8,  gy: 4,             label: 'Ethereum' },
-  { chain: 'BASE', color: [0, 82, 255],    gx: 4,              gy: 4,             label: 'Base' },
-  { chain: 'OP',   color: [255, 4, 32],    gx: GRID_COLS - 8,  gy: GRID_ROWS - 8, label: 'Optimism' },
-  { chain: 'POLY', color: [130, 71, 229],  gx: 4,              gy: GRID_ROWS - 8, label: 'Polygon' },
+  { chain: 'ETH',  color: [100, 120, 255], gx: GRID_COLS - 6,  gy: 2,             label: 'Ethereum' },
+  { chain: 'BASE', color: [0, 82, 255],    gx: 2,              gy: 2,             label: 'Base' },
+  { chain: 'OP',   color: [255, 4, 32],    gx: GRID_COLS - 6,  gy: GRID_ROWS - 6, label: 'Optimism' },
+  { chain: 'POLY', color: [130, 71, 229],  gx: 2,              gy: GRID_ROWS - 6, label: 'Polygon' },
 ];
 
 // Building visual heights for procedural fallback
@@ -141,6 +141,7 @@ export const BUILDING_HEIGHTS = {
 // Footprint IS the scale. No spriteScale needed — sprites sized by footprint.
 // footprint = N×N cells the building occupies. Sprite fits exactly within.
 export const SIZE_TIERS = {
+  tiny:       { footprint: 1 },   // 1×1 cell  = 32×16 iso px (fillers only)
   small:      { footprint: 2 },   // 2×2 cells = 64×32 iso px
   medium:     { footprint: 3 },   // 3×3 cells = 96×48 iso px
   large:      { footprint: 4 },   // 4×4 cells = 128×64 iso px
@@ -372,30 +373,31 @@ const _sectorToId = {
 };
 
 // ---------------------------------------------------------------------------
-// Neighborhoods — fifteen districts that partition the city island (224×160)
+// Neighborhoods — fifteen districts that partition the city island (95×66)
 // Bounds are in absolute grid coordinates (include CITY_ORIGIN offset)
+// City area: (10,10) to (104,75)
 // ---------------------------------------------------------------------------
 export const NEIGHBORHOODS = [
-  // Row 0: financial core (y: 16-46)
-  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 16,  y1: 16, x2: 71,  y2: 46  }, color: '#12AAFF', densityMultiplier: 3 },
-  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 72,  y1: 16, x2: 128, y2: 46  }, color: '#9B59B6', densityMultiplier: 3 },
-  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 129, y1: 16, x2: 182, y2: 46  }, color: '#FFCF46', densityMultiplier: 3 },
-  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 183, y1: 16, x2: 239, y2: 46  }, color: '#E74C3C', densityMultiplier: 5 },
-  // Row 1: mixed use (y: 47-78)
-  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 16,  y1: 47, x2: 71,  y2: 78  }, color: '#2BC672', densityMultiplier: 4 },
-  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 72,  y1: 47, x2: 128, y2: 78  }, color: '#00D4FF', densityMultiplier: 4 },
-  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 129, y1: 47, x2: 182, y2: 78  }, color: '#FF007A', densityMultiplier: 4 },
-  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 183, y1: 47, x2: 239, y2: 78  }, color: '#9DCCED', densityMultiplier: 4 },
-  // Row 2: institutional (y: 79-109)
-  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 16,  y1: 79, x2: 128, y2: 109 }, color: '#DAA520', densityMultiplier: 4 },
-  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 129, y1: 79, x2: 239, y2: 109 }, color: '#213147', densityMultiplier: 5 },
-  // Row 3: staking + exchange (y: 110-141)
-  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 16,  y1: 110, x2: 128, y2: 141 }, color: '#4DA6FF', densityMultiplier: 4 },
-  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 129, y1: 110, x2: 239, y2: 141 }, color: '#FF9966', densityMultiplier: 4 },
-  // Row 4: southern expansion (y: 142-175)
-  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 16,  y1: 142, x2: 90,  y2: 175 }, color: '#FF69B4', densityMultiplier: 5 },
-  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 91,  y1: 142, x2: 165, y2: 175 }, color: '#00E5CC', densityMultiplier: 5 },
-  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 166, y1: 142, x2: 239, y2: 175 }, color: '#C490FF', densityMultiplier: 5 },
+  // Row 0: financial core (y: 10-22)
+  { id: 'defi',        name: 'DeFi District',        sector: 'DeFi',          bounds: { x1: 10,  y1: 10, x2: 33,  y2: 22  }, color: '#12AAFF', densityMultiplier: 3 },
+  { id: 'lending',     name: 'Lending Quarter',       sector: 'Lending',       bounds: { x1: 34,  y1: 10, x2: 57,  y2: 22  }, color: '#9B59B6', densityMultiplier: 3 },
+  { id: 'derivatives', name: 'Derivatives Row',       sector: 'Derivatives',   bounds: { x1: 58,  y1: 10, x2: 80,  y2: 22  }, color: '#FFCF46', densityMultiplier: 3 },
+  { id: 'options',     name: 'Options Alley',         sector: 'Options',       bounds: { x1: 81,  y1: 10, x2: 104, y2: 22  }, color: '#E74C3C', densityMultiplier: 5 },
+  // Row 1: mixed use (y: 23-35)
+  { id: 'yield',       name: 'Yield Gardens',         sector: 'Yield',         bounds: { x1: 10,  y1: 23, x2: 33,  y2: 35  }, color: '#2BC672', densityMultiplier: 4 },
+  { id: 'bridge',      name: 'Bridge District',       sector: 'Bridge',        bounds: { x1: 34,  y1: 23, x2: 57,  y2: 35  }, color: '#00D4FF', densityMultiplier: 4 },
+  { id: 'gaming',      name: 'NFT & Gaming Zone',     sector: 'Gaming',        bounds: { x1: 58,  y1: 23, x2: 80,  y2: 35  }, color: '#FF007A', densityMultiplier: 4 },
+  { id: 'infra',       name: 'Infrastructure Hub',    sector: 'Infrastructure', bounds: { x1: 81,  y1: 23, x2: 104, y2: 35  }, color: '#9DCCED', densityMultiplier: 4 },
+  // Row 2: institutional (y: 36-48)
+  { id: 'rwa',         name: 'RWA Boulevard',         sector: 'RWA',           bounds: { x1: 10,  y1: 36, x2: 57,  y2: 48  }, color: '#DAA520', densityMultiplier: 4 },
+  { id: 'governance',  name: 'Governance Plaza',      sector: 'Governance',    bounds: { x1: 58,  y1: 36, x2: 104, y2: 48  }, color: '#213147', densityMultiplier: 5 },
+  // Row 3: staking + exchange (y: 49-59)
+  { id: 'staking',     name: 'Staking Heights',       sector: 'Staking',       bounds: { x1: 10,  y1: 49, x2: 57,  y2: 59  }, color: '#4DA6FF', densityMultiplier: 4 },
+  { id: 'aggregator',  name: 'Aggregator Strip',      sector: 'Aggregator',    bounds: { x1: 58,  y1: 49, x2: 104, y2: 59  }, color: '#FF9966', densityMultiplier: 4 },
+  // Row 4: southern expansion (y: 60-75)
+  { id: 'social',      name: 'Social Hub',            sector: 'Social',        bounds: { x1: 10,  y1: 60, x2: 41,  y2: 75  }, color: '#FF69B4', densityMultiplier: 5 },
+  { id: 'ai',          name: 'AI & Analytics',        sector: 'AI',            bounds: { x1: 42,  y1: 60, x2: 72,  y2: 75  }, color: '#00E5CC', densityMultiplier: 5 },
+  { id: 'perps',       name: 'Perpetuals Row',        sector: 'Perpetuals',    bounds: { x1: 73,  y1: 60, x2: 104, y2: 75  }, color: '#C490FF', densityMultiplier: 5 },
 ];
 
 // Pre-computed neighborhood lookup grid (avoids linear scan per tile)
@@ -463,7 +465,7 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Abracadabra', type: 'office',     gridX: 22, gridY: 11, tint: [120, 60, 200],   sector: 'lending', sprite: 'abracadabra' },
 
   // === Derivatives Row (36-53, 0-14) ===
-  { protocol: 'GMX',         type: 'landmark',   gridX: 107, gridY: 22, tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
+  { protocol: 'GMX',         type: 'landmark',   gridX: 69, gridY: 13, tint: [46, 66, 248],    sector: 'derivatives', sprite: 'gmx', isSponsor: true },
   { protocol: 'Gains',       type: 'office',     gridX: 44, gridY: 2,  tint: [90, 224, 108],   sector: 'derivatives', sprite: 'gains' },
   { protocol: 'Vertex',      type: 'office',     gridX: 49, gridY: 3,  tint: [99, 102, 241],   sector: 'derivatives', sprite: 'vertex' },
   { protocol: 'Vela',        type: 'commercial', gridX: 39, gridY: 7,  tint: [168, 85, 247],   sector: 'derivatives', sprite: 'vela' },
@@ -495,7 +497,7 @@ export const PROTOCOL_BUILDINGS = [
 
   // === Bridge District (18-35, 15-29) ===
   { protocol: 'Stargate',    type: 'skyscraper', gridX: 20, gridY: 19, tint: [183, 196, 211],  sector: 'bridge', sprite: 'stargate' },
-  { protocol: 'LayerZero',   type: 'landmark',   gridX: 74, gridY: 47, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
+  { protocol: 'LayerZero',   type: 'landmark',   gridX: 45, gridY: 27, tint: [255, 255, 255],  sector: 'bridge', sprite: 'layerzero', isSponsor: true },
   { protocol: 'Hop',         type: 'office',     gridX: 31, gridY: 19, tint: [199, 126, 255],  sector: 'bridge', sprite: 'hop' },
   { protocol: 'Across',      type: 'commercial', gridX: 19, gridY: 21, tint: [106, 207, 105],  sector: 'bridge', sprite: 'across_sky' },
   { protocol: 'Synapse',     type: 'commercial', gridX: 32, gridY: 21, tint: [180, 70, 255],   sector: 'bridge', sprite: 'synapse' },
@@ -523,11 +525,11 @@ export const PROTOCOL_BUILDINGS = [
   { protocol: 'Gelato',      type: 'commercial', gridX: 65, gridY: 22, tint: [255, 120, 180],  sector: 'infra',  sprite: 'gelato' },
   { protocol: 'Orbit',       type: 'landmark',   gridX: 67, gridY: 25, tint: [18, 170, 255],   sector: 'infra',  sprite: 'orbit' },
 
-  // === SPONSOR LANDMARKS — Premium positions (scaled to 256×192 grid) ===
-  { protocol: 'Alchemy',         type: 'landmark', gridX: 178, gridY: 56, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
-  { protocol: 'Dune',            type: 'landmark', gridX: 228, gridY: 72, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
-  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 51,  gridY: 96, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
-  { protocol: 'Fhenix',          type: 'landmark', gridX: 178, gridY: 34, tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
+  // === SPONSOR LANDMARKS — Premium positions (scaled to 115×86 grid) ===
+  { protocol: 'Alchemy',         type: 'landmark', gridX: 93,  gridY: 27, tint: [18, 170, 255],    sector: 'infra',      sprite: 'alchemy',      isSponsor: true },
+  { protocol: 'Dune',            type: 'landmark', gridX: 85,  gridY: 25, tint: [255, 140, 50],    sector: 'infra',      sprite: 'dune',         isSponsor: true },
+  { protocol: 'Robinhood Chain', type: 'landmark', gridX: 28,  gridY: 40, tint: [0, 200, 80],      sector: 'rwa',        sprite: 'robinhood',    isSponsor: true },
+  { protocol: 'Fhenix',          type: 'landmark', gridX: 93,  gridY: 14, tint: [148, 0, 211],     sector: 'options',    sprite: 'fhenix',       isSponsor: true },
 
   // === RWA Boulevard (0-35, 30-44) ===
   { protocol: 'Ondo',        type: 'skyscraper', gridX: 3,  gridY: 32, tint: [0, 60, 120],     sector: 'rwa',    sprite: 'ondo' },
@@ -759,6 +761,138 @@ const FILLER_BUILDING_TYPES = {
 // Park / plaza / fountain sprites for open spaces between buildings
 const OPEN_SPACE_SPRITES = ['park_0', 'park_1', 'park_2', 'park_3'];
 
+// ── Neighborhood-specific attractions (landmarks, props, themed trees) ──
+export const NEIGHBORHOOD_ATTRACTIONS = {
+  defi: {
+    landmark: { sprite: 'defi_landmark_fountain', name: 'Trading Floor Fountain' },
+    props: [
+      { sprite: 'defi_prop_terminal', name: 'Swap Terminal' },
+      { sprite: 'defi_prop_sculpture', name: 'Liquidity Pool Sculpture' },
+    ],
+    tree: 'defi_tree_holographic',
+  },
+  lending: {
+    landmark: { sprite: 'lending_landmark_bank', name: 'Grand Bank' },
+    props: [
+      { sprite: 'lending_prop_atm', name: 'ATM Booth' },
+      { sprite: 'lending_prop_vault', name: 'Safety Deposit Monument' },
+    ],
+    tree: 'lending_tree_hedge',
+  },
+  derivatives: {
+    landmark: { sprite: 'derivatives_landmark_pit', name: 'Futures Pit' },
+    props: [
+      { sprite: 'derivatives_prop_meter', name: 'Risk Meter' },
+      { sprite: 'derivatives_prop_alarm', name: 'Margin Call Alarm' },
+    ],
+    tree: 'derivatives_tree_candle',
+  },
+  options: {
+    landmark: { sprite: 'options_landmark_pavilion', name: 'Options Garden Pavilion' },
+    props: [
+      { sprite: 'options_prop_vane', name: 'Volatility Wind Vane' },
+      { sprite: 'options_prop_board', name: 'Premium Pricing Board' },
+    ],
+    tree: 'options_tree_bonsai',
+  },
+  yield: {
+    landmark: { sprite: 'yield_landmark_greenhouse', name: 'Botanical Greenhouse' },
+    props: [
+      { sprite: 'yield_prop_basket', name: 'Harvest Basket Stand' },
+      { sprite: 'yield_prop_compost', name: 'Compost Bin' },
+      { sprite: 'yield_prop_watering', name: 'Watering Can Station' },
+    ],
+    tree: 'yield_tree_fruit',
+  },
+  bridge: {
+    landmark: { sprite: 'bridge_landmark_lighthouse', name: 'Harbor Lighthouse' },
+    props: [
+      { sprite: 'bridge_prop_anchor', name: 'Anchor Monument' },
+      { sprite: 'bridge_prop_crates', name: 'Cargo Crate Stack' },
+      { sprite: 'bridge_prop_buoy', name: 'Navigation Buoy' },
+    ],
+    tree: 'bridge_tree_driftwood',
+  },
+  gaming: {
+    landmark: { sprite: 'gaming_landmark_arcade', name: 'Pixel Arcade' },
+    props: [
+      { sprite: 'gaming_prop_cabinet', name: 'Arcade Cabinet' },
+      { sprite: 'gaming_prop_joystick', name: 'Joystick Sculpture' },
+      { sprite: 'gaming_prop_easel', name: 'Pixel Art Easel' },
+    ],
+    tree: 'gaming_tree_neon_palm',
+  },
+  infra: {
+    landmark: { sprite: 'infra_landmark_server', name: 'Server Tower' },
+    props: [
+      { sprite: 'infra_prop_dish', name: 'Satellite Dish' },
+      { sprite: 'infra_prop_junction', name: 'Cable Junction Box' },
+      { sprite: 'infra_prop_cooling', name: 'Cooling Unit' },
+    ],
+    tree: 'infra_tree_circuit',
+  },
+  rwa: {
+    landmark: { sprite: 'rwa_landmark_courthouse', name: 'Courthouse' },
+    props: [
+      { sprite: 'rwa_prop_deed', name: 'Property Deed Monument' },
+      { sprite: 'rwa_prop_gold', name: 'Gold Bar Stack' },
+    ],
+    tree: 'rwa_tree_oak',
+  },
+  governance: {
+    landmark: { sprite: 'governance_landmark_hall', name: 'Town Hall' },
+    props: [
+      { sprite: 'governance_prop_ballot', name: 'Ballot Box' },
+      { sprite: 'governance_prop_podium', name: 'Podium Stand' },
+      { sprite: 'governance_prop_flag', name: 'Flag Pole' },
+    ],
+    tree: 'governance_tree_olive',
+  },
+  staking: {
+    landmark: { sprite: 'staking_landmark_vault', name: 'Validator Vault' },
+    props: [
+      { sprite: 'staking_prop_chest', name: 'Reward Chest' },
+      { sprite: 'staking_prop_epoch', name: 'Epoch Countdown' },
+    ],
+    tree: 'staking_tree_crystal',
+  },
+  aggregator: {
+    landmark: { sprite: 'aggregator_landmark_bazaar', name: 'Market Bazaar' },
+    props: [
+      { sprite: 'aggregator_prop_comparison', name: 'Price Comparison Board' },
+      { sprite: 'aggregator_prop_signpost', name: 'Routing Signpost' },
+    ],
+    tree: 'aggregator_tree_lantern',
+  },
+  social: {
+    landmark: { sprite: 'social_landmark_amphitheater', name: 'Community Amphitheater' },
+    props: [
+      { sprite: 'social_prop_bubble', name: 'Chat Bubble Sculpture' },
+      { sprite: 'social_prop_board', name: 'Event Board' },
+      { sprite: 'social_prop_selfie', name: 'Selfie Spot Frame' },
+    ],
+    tree: 'social_tree_cherry',
+  },
+  ai: {
+    landmark: { sprite: 'ai_landmark_lab', name: 'Neural Lab' },
+    props: [
+      { sprite: 'ai_prop_robot', name: 'Robot Planter' },
+      { sprite: 'ai_prop_hologram', name: 'Hologram Projector' },
+      { sprite: 'ai_prop_crystal', name: 'Data Crystal' },
+    ],
+    tree: 'ai_tree_binary',
+  },
+  perps: {
+    landmark: { sprite: 'perps_landmark_colosseum', name: 'Trading Colosseum' },
+    props: [
+      { sprite: 'perps_prop_bell', name: 'Liquidation Bell' },
+      { sprite: 'perps_prop_gauge', name: 'Leverage Gauge' },
+      { sprite: 'perps_prop_ticker', name: 'Funding Rate Ticker' },
+    ],
+    tree: 'perps_tree_flame',
+  },
+};
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -824,7 +958,7 @@ function lookupPedType(charName) {
 /** Dynamic pedestrian cap based on txCount */
 let _lastTxCount = 0;
 function getDynamicPedMax() {
-  return Math.min(250, 40 + _lastTxCount * 0.5);
+  return Math.min(250, 100 + _lastTxCount * 0.3);
 }
 
 // TVL → district density tracking
@@ -840,13 +974,13 @@ export function updateTVL(tvlEstimate) {
 
 // Vehicle system — cars moving on roads
 let vehicles = [];
-const MAX_VEHICLES = 120;
+const MAX_VEHICLES = 80;
 
 // ---------------------------------------------------------------------------
 // Boat system — ferry boats on the water representing bridge traffic
 // ---------------------------------------------------------------------------
 let boats = [];
-const MAX_BOATS = 30;
+const MAX_BOATS = 20;
 
 // ---------------------------------------------------------------------------
 // Building activity tracking — rolling 3-block window per protocol
@@ -916,6 +1050,7 @@ const VEHICLE_TYPES = [
   { id: 'taxi',   bodyColor: '#FFCC00', size: 12, speed: [0.6, 0.9] },
   { id: 'van',    bodyColor: '#888888', size: 14, speed: [0.5, 0.8] },
   { id: 'sports', bodyColor: '#FF4444', size: 10, speed: [1.2, 1.8] },
+  { id: 'bus',    bodyColor: '#33AA55', size: 16, speed: [0.4, 0.6] },
 ];
 
 const cityStats = {
@@ -1006,7 +1141,7 @@ export function getNeighborhoodStats() {
     let occupied = 0;
     for (let gy = y1; gy <= y2; gy++) {
       for (let gx = x1; gx <= x2; gx++) {
-        if (grid[gy * GRID_COLS + gx]) occupied++;
+        if (grid[gy * GRID_COLS + gx] === CELL.OCCUPIED) occupied++;
       }
     }
     stats[n.id] = { total, occupied, empty: total - occupied };
@@ -1122,7 +1257,8 @@ function updatePedestrians(txCount) {
     const from = buildings[fromIdx];
 
     // Weight building selection toward high-activity protocols
-    const weightedBuildings = buildings.filter(b => b !== from && !(ROAD_ROWS.has(b.gridY) || ROAD_COLS.has(b.gridX)));
+    // (Buildings are already on OCCUPIED cells, never on roads — no road filter needed)
+    const weightedBuildings = buildings.filter(b => b !== from);
     if (weightedBuildings.length === 0) continue;
 
     let totalWeight = 0;
@@ -1310,7 +1446,7 @@ function updateVehicles(tps) {
   if (!routes || routes.length === 0) return;
 
   // Guarantee minimum vehicle presence for visual interest
-  const MIN_VEHICLES = 40;
+  const MIN_VEHICLES = 25;
   const baseSpawn = vehicles.length < MIN_VEHICLES ? 6 : 2;
   const spawnCount = Math.min(Math.floor(tps / 3) + baseSpawn, 15);
 
@@ -1636,7 +1772,7 @@ function computeNeighborhoodBounds() {
  * Only marks cells that are currently CELL.EMPTY (city land).
  */
 function computeRoads() {
-  const MIN_NH_SIZE_FOR_COLLECTOR = 30; // Neighborhood must be >= 30 cells in a dimension to get a collector
+  const MIN_NH_SIZE_FOR_COLLECTOR = 18; // Neighborhood must be >= 18 cells in a dimension to get a collector
 
   // Track road centerlines for intersection detection
   const arterialRows = new Set();
@@ -1679,7 +1815,7 @@ function computeRoads() {
     if (height > MIN_NH_SIZE_FOR_COLLECTOR) {
       const collY = Math.floor((b.y1 + b.y2) / 2);
       // Check not too close to arterial
-      const tooCloseToArterial = [...arterialRows].some(r => Math.abs(r - collY) < 8);
+      const tooCloseToArterial = [...arterialRows].some(r => Math.abs(r - collY) < 5);
       if (!tooCloseToArterial) {
         for (let gx = b.x1; gx <= b.x2; gx++) {
           if (getCellType(gx, collY) === CELL.EMPTY) setCellType(gx, collY, CELL.ROAD_WALK);
@@ -1692,7 +1828,7 @@ function computeRoads() {
     if (width > MIN_NH_SIZE_FOR_COLLECTOR) {
       const collX = Math.floor((b.x1 + b.x2) / 2);
       // Check not too close to arterial
-      const tooCloseToArterial = [...arterialCols].some(c => Math.abs(c - collX) < 8);
+      const tooCloseToArterial = [...arterialCols].some(c => Math.abs(c - collX) < 5);
       if (!tooCloseToArterial) {
         for (let gy = b.y1; gy <= b.y2; gy++) {
           if (getCellType(collX, gy) === CELL.EMPTY) setCellType(collX, gy, CELL.ROAD_WALK);
@@ -1847,10 +1983,10 @@ function hexToRgb(hex) {
 
 // ---------------------------------------------------------------------------
 // Skyline gradient — height increases toward city center, decreases toward edges
-// City center ≈ grid position (37, 30)
+// City center ≈ grid position (57, 43)
 // ---------------------------------------------------------------------------
-const CITY_CENTER_X = Math.floor(GRID_COLS / 2);  // 37
-const CITY_CENTER_Y = Math.floor(GRID_ROWS / 2);  // 30
+const CITY_CENTER_X = Math.floor(GRID_COLS / 2);  // 57
+const CITY_CENTER_Y = Math.floor(GRID_ROWS / 2);  // 43
 
 const TIER_RANK = { residential: 0, commercial: 1, office: 2, skyscraper: 3, landmark: 4 };
 
@@ -2209,6 +2345,86 @@ function initCity() {
     placedProtocols.push({ gx, gy, tier: campus.sizeTier });
   }
 
+  // ── Phase 1.75: Neighborhood attractions (landmarks + props) ──
+  for (const nh of NEIGHBORHOODS) {
+    const attractions = NEIGHBORHOOD_ATTRACTIONS[nh.id];
+    if (!attractions) continue;
+    const { bounds } = nh;
+
+    // Place landmark near neighborhood center (3x3 footprint via 'medium' tier)
+    const lmCenterX = Math.floor((bounds.x1 + bounds.x2) / 2);
+    const lmCenterY = Math.floor((bounds.y1 + bounds.y2) / 2);
+    const lmPlaced = findSpacedCell(lmCenterX, lmCenterY, 'medium', nh.id);
+
+    if (lmPlaced && isFootprintClear(lmPlaced.gx, lmPlaced.gy, 'medium')) {
+      const lmBuilding = {
+        id: `attraction-${nh.id}-landmark`,
+        gridX: lmPlaced.gx,
+        gridY: lmPlaced.gy,
+        type: 'commercial',
+        tint: hexToRgb(nh.color).map(c => Math.min(255, c + 40)),
+        txCount: 0, gasPrice: 0,
+        spawnTime: Date.now(),
+        isDamaged: false, damageTime: null,
+        variant: 0, buildingStyle: 0,
+        protocol: null, permanent: true,
+        activity: 0.3,
+        sector: nh.id,
+        sprite: attractions.landmark.sprite,
+        fillerName: attractions.landmark.name,
+        isSponsor: false, importanceScore: 0,
+        sizeTier: 'medium', isOpenSpace: false, scaleMod: 1.0,
+        isAttraction: true,
+      };
+      markFootprint(lmPlaced.gx, lmPlaced.gy, lmBuilding, 'medium');
+      buildings.push(lmBuilding);
+      placedProtocols.push({ gx: lmPlaced.gx, gy: lmPlaced.gy, tier: 'medium' });
+    }
+
+    // Place props near landmark (1x1 footprint)
+    const propAnchor = lmPlaced || { gx: lmCenterX, gy: lmCenterY };
+    for (const prop of attractions.props) {
+      let propPlaced = null;
+      for (let r = 2; r <= 6 && !propPlaced; r++) {
+        for (let dx = -r; dx <= r && !propPlaced; dx++) {
+          for (let dy = -r; dy <= r && !propPlaced; dy++) {
+            if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+            const px = propAnchor.gx + dx, py = propAnchor.gy + dy;
+            if (!isInBounds(px, py, bounds)) continue;
+            if (px < 0 || px >= GRID_COLS || py < 0 || py >= GRID_ROWS) continue;
+            if (getCellType(px, py) !== CELL.EMPTY) continue;
+            propPlaced = { gx: px, gy: py };
+          }
+        }
+      }
+
+      if (propPlaced) {
+        const propBuilding = {
+          id: `attraction-${nh.id}-${prop.sprite}`,
+          gridX: propPlaced.gx,
+          gridY: propPlaced.gy,
+          type: 'residential',
+          tint: hexToRgb(nh.color).map(c => Math.min(255, c + 50)),
+          txCount: 0, gasPrice: 0,
+          spawnTime: Date.now(),
+          isDamaged: false, damageTime: null,
+          variant: 0, buildingStyle: 0,
+          protocol: null, permanent: true,
+          activity: 0.2,
+          sector: nh.id,
+          sprite: prop.sprite,
+          fillerName: prop.name,
+          isSponsor: false, importanceScore: 0,
+          sizeTier: 'tiny', isOpenSpace: false, scaleMod: 0.9,
+          isAttraction: true,
+        };
+        setCellType(propPlaced.gx, propPlaced.gy, CELL.OCCUPIED);
+        buildingGrid[propPlaced.gy * GRID_COLS + propPlaced.gx] = propBuilding;
+        buildings.push(propBuilding);
+      }
+    }
+  }
+
   // Phase 2: Reserve cells — roads + sponsor clear zones + important building buffers
   const reservedCells = new Set();
 
@@ -2295,8 +2511,8 @@ function initCity() {
   // Step 1: Build a "no-filler zone" around every protocol building
   // Reduced buffers from previous values — protocols already have footprint clearance.
   // The city should feel PACKED, not sparse. Protocols stand out via size, not empty space.
-  const PROTOCOL_BUFFER = 2;  // 2 cells of clear space around protocol buildings
-  const SPONSOR_BUFFER = 3;   // 3 cells around sponsors (prominence, not emptiness)
+  const PROTOCOL_BUFFER = 1;  // 1 cell of clear space around protocol buildings (tight city)
+  const SPONSOR_BUFFER = 2;   // 2 cells around sponsors (prominence, not emptiness)
   const noFillerZone = new Set();
   for (const b of buildings) {
     if (!b.protocol) continue; // only protocol buildings get buffers
@@ -2316,8 +2532,8 @@ function initCity() {
   }
 
   // Step 2: Place fillers — dense city blocks with themed buildings
-  // Target: 300-500 fillers to fill ~30-40% of buildable cells
-  const MAX_FILLERS = 500;
+  // Target: 150-200 fillers to fill ~30-40% of buildable cells (115×86 grid)
+  const MAX_FILLERS = 200;
   const FILLER_BUFFER = 1;  // 1 cell between fillers — tight urban fabric
   let fillerCount = 0;
 
@@ -2467,10 +2683,11 @@ function initCity() {
   cityStats.totalProtocols = PROTOCOL_BUILDINGS.length;
   cityStats.neighborhoodStats = getNeighborhoodStats();
 
-  // Seed initial pedestrians
-  for (let i = 0; i < 80; i++) {
+  // Seed initial pedestrians (150 iterations to reach floor of 100+)
+  for (let i = 0; i < 150; i++) {
     updatePedestrians(100);
   }
+  console.log(`[CityEngine] Seeded ${pedestrians.length} pedestrians (buildings: ${buildings.length}, dynamicMax: ${getDynamicPedMax()})`);
 
   // Seed initial vehicles — city streets should have traffic from the start
   for (let i = 0; i < 20; i++) {
@@ -2535,7 +2752,7 @@ export function processBlock(blockData) {
         const nx = b.gridX + dx;
         const ny = b.gridY + dy;
         if (nx >= 0 && nx < GRID_COLS && ny >= 0 && ny < GRID_ROWS) {
-          const neighbor = grid[ny * GRID_COLS + nx];
+          const neighbor = buildingGrid[ny * GRID_COLS + nx];
           if (neighbor && !neighbor.protocol) {
             neighbor.activity = Math.min(0.5, neighbor.activity + b.activity * 0.05);
           }
@@ -2587,7 +2804,8 @@ export function damageRandomBuilding() {
 // Reset + init
 // ---------------------------------------------------------------------------
 export function reset() {
-  grid = new Array(GRID_COLS * GRID_ROWS).fill(null);
+  grid = new Uint8Array(GRID_COLS * GRID_ROWS); // Uint8Array defaults to all zeros (CELL.EMPTY)
+  buildingGrid = new Array(GRID_COLS * GRID_ROWS).fill(null);
   buildings = [];
   pedestrians = [];
   vehicles = [];

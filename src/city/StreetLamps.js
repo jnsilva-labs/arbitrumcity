@@ -6,7 +6,7 @@ import {
   CITY_ORIGIN_X, CITY_ORIGIN_Y, CITY_COLS, CITY_ROWS,
 } from './CityEngine.js';
 
-const LAMP_SPACING = 8;    // cells between lamps (sparser for larger grid)
+const LAMP_SPACING = 12;   // cells between lamps (~60% reduction from original 5)
 let lampPositions = [];     // [{x, y, gx, gy}] in world-space
 
 /** Compute lamp positions on ROAD_WALK (sidewalk) cells. Call once after city init. */
@@ -52,6 +52,6 @@ export function getLampPositions() {
 
 /** Lamp rendering constants */
 export const LAMP_LIGHT_COLOR = [255, 228, 176]; // warm yellow #FFE4B0
-export const LAMP_LIGHT_RADIUS_X = 48;           // ellipse X radius
-export const LAMP_LIGHT_RADIUS_Y = 24;           // ellipse Y radius (iso)
+export const LAMP_LIGHT_RADIUS_X = 24;           // ellipse X radius (halved — subtle glow)
+export const LAMP_LIGHT_RADIUS_Y = 12;           // ellipse Y radius (halved — subtle glow)
 export const LAMP_POST_HEIGHT = 12;               // pixels above ground

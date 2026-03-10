@@ -29,8 +29,14 @@ function computeDirection(fromGx, fromGy, toGx, toGy) {
   return DIR.S; // fallback
 }
 
+// Check if a cell is driveable (road lane or plaza)
+function isDriveableCell(gx, gy) {
+  const t = getCellType(gx, gy);
+  return t === CELL.ROAD_LANE || t === CELL.PLAZA;
+}
+
 // Build a route from a sequence of grid waypoints
-// Interpolates between waypoints cell-by-cell
+// Interpolates between waypoints cell-by-cell, snapping to nearest road cell
 export function buildRoute(name, waypointGridCoords) {
   const cells = [];
   for (let i = 0; i < waypointGridCoords.length; i++) {
@@ -40,8 +46,27 @@ export function buildRoute(name, waypointGridCoords) {
     const steps = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]));
     if (steps === 0) continue;
     for (let s = 0; s < steps; s++) {
-      const gx = Math.round(from[0] + (to[0] - from[0]) * s / steps);
-      const gy = Math.round(from[1] + (to[1] - from[1]) * s / steps);
+      let gx = Math.round(from[0] + (to[0] - from[0]) * s / steps);
+      let gy = Math.round(from[1] + (to[1] - from[1]) * s / steps);
+
+      // Snap to nearest road cell if this cell isn't driveable
+      if (!isDriveableCell(gx, gy)) {
+        let found = false;
+        for (let r = 1; r <= 3 && !found; r++) {
+          for (let dy = -r; dy <= r && !found; dy++) {
+            for (let dx = -r; dx <= r && !found; dx++) {
+              if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue; // only check perimeter
+              if (isDriveableCell(gx + dx, gy + dy)) {
+                gx = gx + dx;
+                gy = gy + dy;
+                found = true;
+              }
+            }
+          }
+        }
+        if (!found) continue; // Skip cells with no nearby road
+      }
+
       const nextGx = Math.round(from[0] + (to[0] - from[0]) * (s + 1) / steps);
       const nextGy = Math.round(from[1] + (to[1] - from[1]) * (s + 1) / steps);
       const pos = worldToScreen(gx, gy);
@@ -60,8 +85,8 @@ function findArterialRows() {
     for (let gx = CITY_ORIGIN_X; gx < CITY_ORIGIN_X + CITY_COLS; gx++) {
       if (getCellType(gx, gy) === CELL.ROAD_LANE) laneCount++;
     }
-    // Arterials span most of the city width
-    if (laneCount > CITY_COLS * 0.5) {
+    // Arterials span a significant portion of the city width
+    if (laneCount > CITY_COLS * 0.25) {
       rows.push(gy);
     }
   }
@@ -76,8 +101,8 @@ function findArterialCols() {
     for (let gy = CITY_ORIGIN_Y; gy < CITY_ORIGIN_Y + CITY_ROWS; gy++) {
       if (getCellType(gx, gy) === CELL.ROAD_LANE) laneCount++;
     }
-    // Arterials span most of the city height
-    if (laneCount > CITY_ROWS * 0.5) {
+    // Arterials span a significant portion of the city height
+    if (laneCount > CITY_ROWS * 0.25) {
       cols.push(gx);
     }
   }

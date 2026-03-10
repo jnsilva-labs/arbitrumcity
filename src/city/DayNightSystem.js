@@ -11,7 +11,7 @@ const PHASES = {
 // Sky tint colors [r, g, b] for each phase
 const SKY_TINTS = {
   [PHASES.NIGHT]:   [5, 8, 16],
-  [PHASES.DAWN]:    [255, 180, 80],
+  [PHASES.DAWN]:    [220, 160, 100],  // Soft peach (less saturated than old 255,180,80)
   [PHASES.DAY]:     [0, 0, 0],       // no tint
   [PHASES.DUSK]:    [200, 120, 60],
   [PHASES.EVENING]: [30, 20, 60],
@@ -119,7 +119,10 @@ class DayNightSystem {
     } else if (phase === PHASES.NIGHT) {
       this.skyAlpha = 0.55;
     } else if (phase === PHASES.DAWN) {
-      this.skyAlpha = 0.55 * (1 - this._smoothstep(progress));
+      // Mirror dusk: subtle warm glow that fades OUT as day approaches
+      // Bell curve: peaks mid-dawn (~0.25 alpha), gentle at edges
+      const bellCurve = Math.sin(progress * Math.PI);
+      this.skyAlpha = 0.25 * bellCurve;
     } else if (phase === PHASES.DUSK) {
       this.skyAlpha = 0.35 * this._smoothstep(progress);
     } else {
