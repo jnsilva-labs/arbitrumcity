@@ -2055,15 +2055,17 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
           const pos = worldToScreen(building.gridX, building.gridY);
           const bh = BUILDING_HEIGHTS[building.type] || 80;
           const td = SIZE_TIERS[building.sizeTier || 'medium'] || SIZE_TIERS.medium;
-          const tierScale = td.spriteScale * (building.scaleMod || 1);
+          const footprint = td.footprint || 3;
 
           const sprite = getSprite(building.sprite);
 
           if (sprite) {
-            // spriteScale MULTIPLIER — native size × scale = towering metropolis
-            // Sprites vary 32-256px; multiplier preserves natural variety
-            const sw = sprite.width * tierScale;
-            const sh = sprite.height * tierScale;
+            // Footprint-based scaling: sprite fits exactly within footprint width
+            // targetWidth = footprint × TILE_W (e.g., 3×32=96px for medium)
+            const targetWidth = footprint * TILE_W;
+            const scale = (targetWidth / sprite.width) * (building.scaleMod || 1);
+            const sw = sprite.width * scale;
+            const sh = sprite.height * scale;
 
             // Sponsor buildings: always full brightness
             if (building.isSponsor) {
@@ -2075,10 +2077,12 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             bg.image(sprite, pos.x - sw / 2, pos.y + TILE_H / 2 - sh, sw, sh);
             bg.noTint();
           } else {
-            // Procedural fallback
+            // Procedural fallback — scale height by footprint ratio
             const nStyle = (building.sector && NEIGHBORHOOD_STYLES[building.sector]) || {};
             const heightMod = nStyle.baseHeight || 1.0;
-            const buildH = bh * tierScale * heightMod;
+            // Footprint-based height: larger footprints = taller buildings
+            const heightScale = (footprint / 3) * (building.scaleMod || 1);
+            const buildH = bh * heightScale * heightMod;
             if (buildH > 1) {
               drawIsoBox(bg, pos.x, pos.y, buildH, building.tint, building.activity, 0.6, building.sector, building.buildingStyle);
             }
@@ -2128,8 +2132,8 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
         fitScaleRef.current = Math.max(0.15, Math.min(0.8, fitScale));
         scaleRef.current = fitScaleRef.current;
 
-        // Cap buffer sizes — 8192 supports 75x60 grid (~5344px wide)
-        // Most modern GPUs handle 8192x8192 textures; 4096 was too small
+        // Cap buffer sizes — 8192 supports 256×192 grid (~7168px isometric width)
+        // New grid: (256+192) * TILE_W/2 ≈ 7168px; fits within 8192 limit
         const maxDim = 8192;
         const groundW = Math.min(gW, maxDim);
         const groundH = Math.min(gH, maxDim);
