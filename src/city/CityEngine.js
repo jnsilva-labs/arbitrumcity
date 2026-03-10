@@ -2,6 +2,7 @@
 // 256x192 grid, 15 neighborhoods, 150+ protocol buildings, pedestrian/vehicle systems
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
+import { computeVehicleRoutes, getVehicleRoutes } from './VehicleRoutes.js';
 
 // Grid dimensions — true spatial grid (256×192) where buildings occupy real cell footprints
 export const GRID_COLS = 256;
@@ -1288,32 +1289,26 @@ function rgbToHex(rgb) {
 
 /** Spawn vehicles ONLY on road corridors (ROAD_ROWS / ROAD_COLS). */
 function updateVehicles(tps) {
-  // Spawn new vehicles based on TPS
+  // Route-based vehicle spawning
+  const routes = getVehicleRoutes();
+  if (!routes || routes.length === 0) return;
+
   // Guarantee minimum vehicle presence for visual interest
-  // Higher minimum vehicle presence — city streets should always have traffic
   const MIN_VEHICLES = 40;
   const baseSpawn = vehicles.length < MIN_VEHICLES ? 6 : 2;
   const spawnCount = Math.min(Math.floor(tps / 3) + baseSpawn, 15);
+
   for (let i = 0; i < spawnCount && vehicles.length < MAX_VEHICLES; i++) {
-    const isHorizontal = Math.random() > 0.5;
-    let startGx, startGy;
+    // Pick a random route
+    const route = routes[Math.floor(Math.random() * routes.length)];
+    if (!route.cells || route.cells.length < 2) continue;
 
-    if (isHorizontal) {
-      // Pick a road ROW, start at grid edge
-      const roadRow = ROAD_ROW_ARR[Math.floor(Math.random() * ROAD_ROW_ARR.length)];
-      const goRight = Math.random() > 0.5;
-      startGx = goRight ? 0 : GRID_COLS - 1;
-      startGy = roadRow;
-    } else {
-      // Pick a road COL, start at grid edge
-      const roadCol = ROAD_COL_ARR[Math.floor(Math.random() * ROAD_COL_ARR.length)];
-      const goDown = Math.random() > 0.5;
-      startGx = roadCol;
-      startGy = goDown ? 0 : GRID_ROWS - 1;
-    }
+    // Pick a random start position on the route
+    const startIdx = Math.floor(Math.random() * route.cells.length);
+    const cell = route.cells[startIdx];
 
-    // Determine which neighborhood the spawn road cell is in
-    const spawnNeighborhood = getNeighborhoodForCell(startGx, startGy);
+    // Determine which neighborhood this cell is in
+    const spawnNeighborhood = getNeighborhoodForCell(cell.gx, cell.gy);
     const personality = spawnNeighborhood ? getPersonality(spawnNeighborhood.id) : null;
 
     // Skip no-vehicle districts (Yield, Staking)
@@ -1334,23 +1329,19 @@ function updateVehicles(tps) {
     const [minSpd, maxSpd] = vehType.speed;
     const baseSpeed = minSpd + Math.random() * (maxSpd - minSpd);
 
-    const waypoints = buildVehicleWaypoints(startGx, startGy, isHorizontal);
-    if (waypoints.length < 2) continue;
-
     vehicles.push({
-      x: waypoints[0].x,
-      y: waypoints[0].y,
-      waypoints,
-      waypointIdx: 1,
-      targetX: waypoints[1].x,
-      targetY: waypoints[1].y,
+      x: cell.x,
+      y: cell.y,
+      routeName: route.name,
+      routeIdx: startIdx,
       speed: baseSpeed * speedMul,
       color: vehicleColor,
       size: vehType.size,
       spawnTime: Date.now(),
       vehType,
       districtId: spawnNeighborhood ? spawnNeighborhood.id : null,
-      heading: Math.atan2(waypoints[1].y - waypoints[0].y, waypoints[1].x - waypoints[0].x),
+      heading: cell.dir * (Math.PI / 4), // DIR enum to radians
+      laps: 0, // Track completed laps for cleanup
     });
   }
 
@@ -1969,6 +1960,9 @@ function initCity() {
   // Compute roads (marks ROAD_LANE, ROAD_WALK, PLAZA cell types)
   computeRoads();
   rebuildRoadSetsFromCellTypes();
+
+  // Compute vehicle routes along arterials
+  computeVehicleRoutes();
 
   // Minimal additional spacing — the footprints already provide breathing room
   // These are the minimum additional gap (in cells) between footprint edges
@@ -2669,23 +2663,37 @@ function tickPedestrians() {
 }
 
 function tickVehicles() {
+  const routes = getVehicleRoutes();
+  const routeMap = {};
+  for (const r of routes) routeMap[r.name] = r;
+
   vehicles = vehicles.filter(v => {
-    const dx = v.targetX - v.x;
-    const dy = v.targetY - v.y;
+    // Get the route this vehicle is on
+    const route = routeMap[v.routeName];
+    if (!route || !route.cells || route.cells.length < 2) return false;
+
+    // Get target cell on the route
+    const targetIdx = (v.routeIdx + 1) % route.cells.length;
+    const target = route.cells[targetIdx];
+
+    const dx = target.x - v.x;
+    const dy = target.y - v.y;
     const d = Math.sqrt(dx * dx + dy * dy);
 
+    // Reached target cell — advance to next
     if (d < 3) {
-      v.waypointIdx++;
-      if (!v.waypoints || v.waypointIdx >= v.waypoints.length) return false;
+      v.routeIdx = targetIdx;
+      v.heading = target.dir * (Math.PI / 4);
 
-      v.targetX = v.waypoints[v.waypointIdx].x;
-      v.targetY = v.waypoints[v.waypointIdx].y;
-      const ndx = v.targetX - v.x;
-      const ndy = v.targetY - v.y;
-      v.heading = Math.atan2(ndy, ndx);
+      // Track laps for cleanup (remove after 3 laps to refresh traffic)
+      if (targetIdx === 0) {
+        v.laps = (v.laps || 0) + 1;
+        if (v.laps >= 3) return false;
+      }
       return true;
     }
 
+    // Slow down when approaching target
     let speedMul = 1.0;
     if (d < 30) speedMul = 0.5 + 0.5 * (d / 30);
 

@@ -186,6 +186,26 @@ function buildSpriteMap() {
   map['weather_sun'] = '/assets/weather/sun.png';
   map['weather_storm'] = '/assets/weather/storm_cloud.png';
 
+  // ── Water tile sprites (PixelLab — 4 variants × 4 animation frames) ──
+  const waterVariants = ['deep', 'mid', 'shallow', 'foam'];
+  for (const variant of waterVariants) {
+    for (let f = 0; f < 4; f++) {
+      map[`water/${variant}_${f}`] = `/assets/water/${variant}_${f}.png`;
+    }
+  }
+
+  // ── Coastline tile sprites (PixelLab) ──
+  map['coast/dock_wood'] = '/assets/coast/dock_wood.png';
+  map['coast/dock_stone'] = '/assets/coast/dock_stone.png';
+  map['coast/beach_sand'] = '/assets/coast/beach_sand.png';
+  map['coast/shore_rock'] = '/assets/coast/shore_rock.png';
+
+  // ── Chain island sprites (PixelLab) ──
+  map['islands/eth'] = '/assets/islands/eth_island.png';
+  map['islands/base'] = '/assets/islands/base_island.png';
+  map['islands/op'] = '/assets/islands/op_island.png';
+  map['islands/poly'] = '/assets/islands/poly_island.png';
+
   return map;
 }
 
@@ -1452,6 +1472,7 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
   const needsBufferRebuildRef = useRef(true);
   const lastBufferRebuildRef = useRef(0);
   const lastSpriteCountRef = useRef(0);
+  const waterFrameOffsetRef = useRef(0); // For water tile animation
 
   // Camera state (start zoomed out so user can see the full city)
   const camRef = useRef({ x: 0, y: 0 });
@@ -1637,42 +1658,87 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
             const checker = (gx + gy) % 2 === 0;
             const cellType = getCellType(gx, gy);
 
-            // ── Water & Coast cells (outside city island) ──
+            // ── Water & Coast cells — PixelLab sprites with procedural fallback ──
+            // Water animation: staggered frame + global offset = rippling wave effect
+            const wfo = waterFrameOffsetRef.current;
             if (cellType === CELL.WATER_DEEP) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                checker ? [8, 18, 45, 200] : [6, 15, 40, 200], null);
+              const frameIdx = (gx * 3 + gy * 7 + wfo) % 4;
+              const sprite = getSprite(`water/deep_${frameIdx}`);
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  checker ? [8, 18, 45, 200] : [6, 15, 40, 200], null);
+              }
               continue;
             }
             if (cellType === CELL.WATER_MID) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                checker ? [12, 28, 58, 190] : [10, 24, 52, 190], null);
+              const frameIdx = (gx * 5 + gy * 11 + wfo) % 4;
+              const sprite = getSprite(`water/mid_${frameIdx}`);
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  checker ? [12, 28, 58, 190] : [10, 24, 52, 190], null);
+              }
               continue;
             }
             if (cellType === CELL.WATER_SHLW) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                checker ? [20, 45, 75, 180] : [16, 38, 65, 180], null);
+              const frameIdx = (gx * 7 + gy * 13 + wfo) % 4;
+              const sprite = getSprite(`water/shallow_${frameIdx}`);
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  checker ? [20, 45, 75, 180] : [16, 38, 65, 180], null);
+              }
               continue;
             }
             if (cellType === CELL.WATER_FOAM) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                checker ? [40, 70, 100, 170] : [35, 62, 90, 170], null);
+              const frameIdx = (gx * 11 + gy * 17 + wfo) % 4;
+              const sprite = getSprite(`water/foam_${frameIdx}`);
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
+                  checker ? [40, 70, 100, 170] : [35, 62, 90, 170], null);
+              }
               continue;
             }
             if (cellType === CELL.COAST_DOCK) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                [80, 60, 40, 220], null);
+              const sprite = getSprite('coast/dock_wood');
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H, [80, 60, 40, 220], null);
+              }
               continue;
             }
             if (cellType === CELL.COAST_SHORE) {
-              drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
-                [140, 130, 100, 200], null);
+              const sprite = getSprite('coast/beach_sand');
+              if (sprite) {
+                pg.image(sprite, pos.x - TILE_W / 2, pos.y - TILE_H / 2, TILE_W, TILE_H);
+              } else {
+                drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H, [140, 130, 100, 200], null);
+              }
               continue;
             }
             if (cellType === CELL.ISLAND) {
-              // Find which chain island this is and use its color
+              // Find which chain island this is
               const island = CHAIN_ISLANDS.find(i =>
                 gx >= i.gx && gx < i.gx + 4 && gy >= i.gy && gy < i.gy + 4
               );
+              // Only render island sprite at anchor cell (top-left of 4×4 block)
+              if (island && gx === island.gx && gy === island.gy) {
+                const spriteKey = `islands/${island.chain.toLowerCase()}`;
+                const sprite = getSprite(spriteKey);
+                if (sprite) {
+                  // Island sprite is 128×80, spans 4×4 cells (128px = 4 × 32px)
+                  const anchorPos = worldToScreen(island.gx + 2, island.gy + 2);
+                  pg.image(sprite, anchorPos.x - 64, anchorPos.y - 60, 128, 80);
+                }
+              }
+              // Still draw ground tile for all island cells
               const ic = island ? island.color : [80, 100, 80];
               drawIsoDiamond(pg, pos.x, pos.y, TILE_W, TILE_H,
                 [ic[0], ic[1], ic[2], 220], null);
@@ -2160,6 +2226,13 @@ const CityCanvas = forwardRef(function CityCanvas({ buildings, particles, global
 
         frameCountRef.current++;
         const fc = frameCountRef.current;
+
+        // ── Water animation: cycle frame offset every 8 frames (~4fps at 30fps) ──
+        if (fc % 8 === 0) {
+          waterFrameOffsetRef.current = (waterFrameOffsetRef.current + 1) % 4;
+          needsBufferRebuildRef.current = true; // Trigger ground buffer refresh
+        }
+
         const currentBuildings = buildingsRef.current;
         const currentParticles = particlesRef.current;
         const currentFlash = globalFlashRef.current;
