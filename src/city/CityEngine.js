@@ -3,6 +3,7 @@
 
 import { getPersonality, MOVEMENT } from './DistrictPersonality.js';
 import { computeVehicleRoutes, getVehicleRoutes } from './VehicleRoutes.js';
+import { computeShippingLanes, getShippingLanes, getDockZone } from './ShippingLanes.js';
 
 // Grid dimensions — true spatial grid (256×192) where buildings occupy real cell footprints
 export const GRID_COLS = 256;
@@ -1074,18 +1075,33 @@ function buildRoadPath(fromGx, fromGy, toGx, toGy) {
   return waypoints;
 }
 
-/** Find the nearest road cell to a given grid position. */
+/** Find the nearest sidewalk (ROAD_WALK) cell to a given grid position.
+ *  Pedestrians should only walk on sidewalks, not in traffic lanes.
+ */
 function findNearestRoadCell(gx, gy) {
+  // Search in expanding rings for a ROAD_WALK or PLAZA cell
+  for (let r = 0; r <= 20; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (nx < 0 || nx >= GRID_COLS || ny < 0 || ny >= GRID_ROWS) continue;
+        const cellType = getCellType(nx, ny);
+        // Pedestrians can walk on sidewalks and plazas
+        if (cellType === CELL.ROAD_WALK || cellType === CELL.PLAZA) {
+          return { gx: nx, gy: ny };
+        }
+      }
+    }
+  }
+  // Fallback: use old behavior if no sidewalk found
   let bestDist = Infinity;
   let bestGx = gx;
   let bestGy = gy;
-
-  // Check road rows
   for (const ry of ROAD_ROW_ARR) {
     const d = Math.abs(gy - ry);
     if (d < bestDist) { bestDist = d; bestGx = gx; bestGy = ry; }
   }
-  // Check road cols
   for (const cx of ROAD_COL_ARR) {
     const d = Math.abs(gx - cx);
     if (d < bestDist) { bestDist = d; bestGx = cx; bestGy = gy; }
@@ -1352,51 +1368,56 @@ function updateVehicles(tps) {
 // Boat system — ferry boats sailing on water around city edges
 // ---------------------------------------------------------------------------
 
-// Cache bridge neighborhood bounds (static, never changes)
-const BRIDGE_NEIGHBORHOOD = NEIGHBORHOODS.find(n => n.id === 'bridge');
-
+// Spawn boat using shipping lanes from dock zone to chain islands
 function spawnBoat(isIdle) {
-  const boatType = BOAT_TYPES[Math.floor(Math.random() * BOAT_TYPES.length)];
-  const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
+  const lanes = getShippingLanes();
+  const dock = getDockZone();
 
-  // Start from bridge district edge
-  const bridgeBounds = BRIDGE_NEIGHBORHOOD;
-  const startGx = bridgeBounds
-    ? bridgeBounds.bounds.x1 + Math.random() * (bridgeBounds.bounds.x2 - bridgeBounds.bounds.x1)
-    : GRID_COLS / 2;
-  const startGy = bridgeBounds ? bridgeBounds.bounds.y1 - 2 : 0;
-  const startPos = worldToScreen(startGx, startGy);
+  if (!lanes || lanes.length === 0) return null;
+
+  const boatType = BOAT_TYPES[Math.floor(Math.random() * BOAT_TYPES.length)];
+  const lane = lanes[Math.floor(Math.random() * lanes.length)];
+  const dockPos = worldToScreen(dock.gx, dock.gy);
+
+  // Slight random offset at dock for visual variety
+  const startX = dockPos.x + (Math.random() - 0.5) * 30;
+  const startY = dockPos.y + (Math.random() - 0.5) * 20;
 
   if (isIdle) {
     return {
-      x: startPos.x, y: startPos.y,
-      targetX: startPos.x, targetY: startPos.y,
-      speed: 0, boatType, chain: dest.chain, idle: true,
+      x: startX, y: startY,
+      speed: 0,
+      boatType,
+      chain: lane.chain,
+      idle: true,
       spawnTime: Date.now(),
       bobPhase: Math.random() * Math.PI * 2,
-      heading: dest.angle,
+      heading: Math.PI * 0.25, // Default heading
       returning: false,
-      destColor: dest.color,
+      destColor: lane.color,
+      lane: lane,
+      waypointIdx: 0,
     };
   }
 
-  const islandPos = worldToScreen(dest.islandGx, dest.islandGy);
-  const dx = islandPos.x - startPos.x;
-  const dy = islandPos.y - startPos.y;
-  const heading = Math.atan2(dy, dx);
+  // Compute initial heading toward first waypoint
+  const firstWp = lane.waypoints[1] || lane.waypoints[0];
+  const heading = Math.atan2(firstWp.y - startY, firstWp.x - startX);
 
   return {
-    x: startPos.x, y: startPos.y,
-    targetX: islandPos.x, targetY: islandPos.y,
-    homeX: startPos.x, homeY: startPos.y,
+    x: startX, y: startY,
     speed: boatType.speed * (0.8 + Math.random() * 0.4),
-    boatType, chain: dest.chain, idle: false,
+    boatType,
+    chain: lane.chain,
+    idle: false,
     spawnTime: Date.now(),
     bobPhase: Math.random() * Math.PI * 2,
     heading,
     returning: false,
     dockTimer: 0,
-    destColor: dest.color,
+    destColor: lane.color,
+    lane: lane,
+    waypointIdx: 0,
   };
 }
 
@@ -1963,6 +1984,9 @@ function initCity() {
 
   // Compute vehicle routes along arterials
   computeVehicleRoutes();
+
+  // Compute shipping lanes from dock to chain islands
+  computeShippingLanes();
 
   // Minimal additional spacing — the footprints already provide breathing room
   // These are the minimum additional gap (in cells) between footprint edges
@@ -2706,52 +2730,72 @@ function tickVehicles() {
 function tickBoats() {
   let activeCount = 0;
   for (const b of boats) if (!b.idle) activeCount++;
+
   boats = boats.filter(b => {
+    // Idle boats can become active
     if (b.idle) {
       if (activeCount < 3 && Date.now() - b.spawnTime > 8000 && Math.random() < 0.001) {
         b.idle = false;
-        const dest = DESTINATIONS[Math.floor(Math.random() * DESTINATIONS.length)];
-        const islandPos = worldToScreen(dest.islandGx, dest.islandGy);
-        b.targetX = islandPos.x;
-        b.targetY = islandPos.y;
-        b.homeX = b.x;
-        b.homeY = b.y;
-        b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
-        b.chain = dest.chain;
-        b.heading = Math.atan2(islandPos.y - b.y, islandPos.x - b.x);
+        b.waypointIdx = 0;
         b.returning = false;
         b.dockTimer = 0;
-        b.destColor = dest.color;
+        b.speed = b.boatType.speed * (0.8 + Math.random() * 0.4);
+        activeCount++;
       }
       return true;
     }
 
+    // Docked at island — wait then return
     if (b.dockTimer > 0) {
       b.dockTimer--;
       if (b.dockTimer <= 0) {
         b.returning = true;
-        b.targetX = b.homeX;
-        b.targetY = b.homeY;
-        b.heading = Math.atan2(b.homeY - b.y, b.homeX - b.x);
+        b.waypointIdx = 0;
       }
       return true;
     }
 
-    const dx = b.targetX - b.x;
-    const dy = b.targetY - b.y;
-    const d = Math.sqrt(dx * dx + dy * dy);
+    // Follow shipping lane waypoints
+    if (!b.lane || !b.lane.waypoints) return false;
 
-    if (d < 10) {
-      if (b.returning) {
-        return false; // arrived home
+    const waypoints = b.lane.waypoints;
+    const wpIdx = b.returning
+      ? waypoints.length - 1 - b.waypointIdx
+      : b.waypointIdx;
+
+    if (wpIdx < 0 || wpIdx >= waypoints.length) return false;
+
+    const wp = waypoints[wpIdx];
+    const dx = wp.x - b.x;
+    const dy = wp.y - b.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < 10) {
+      // Reached waypoint
+      if (b.waypointIdx >= waypoints.length - 1) {
+        if (b.returning) {
+          return false; // Arrived home, despawn
+        } else {
+          // Arrived at island — dock
+          b.dockTimer = 90 + Math.floor(Math.random() * 60);
+        }
       } else {
-        b.dockTimer = 90 + Math.floor(Math.random() * 60);
-        return true;
+        b.waypointIdx++;
+        // Update heading for next waypoint
+        const nextIdx = b.returning
+          ? waypoints.length - 1 - b.waypointIdx
+          : b.waypointIdx;
+        if (nextIdx >= 0 && nextIdx < waypoints.length) {
+          const nextWp = waypoints[nextIdx];
+          b.heading = Math.atan2(nextWp.y - b.y, nextWp.x - b.x);
+        }
       }
+    } else {
+      b.x += (dx / dist) * b.speed;
+      b.y += (dy / dist) * b.speed;
+      b.heading = Math.atan2(dy, dx);
     }
 
-    b.x += (dx / d) * b.speed;
-    b.y += (dy / d) * b.speed;
     return true;
   });
 }

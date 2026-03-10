@@ -1,46 +1,47 @@
-// StreetLamps.js — procedural street lamp placement along roads
+// StreetLamps.js — procedural street lamp placement along sidewalks
 
-import { GRID_COLS, GRID_ROWS, ROAD_ROWS, ROAD_COLS, worldToScreen, isSidewalkCell } from './CityEngine.js';
+import {
+  GRID_COLS, GRID_ROWS, worldToScreen,
+  getCellType, CELL,
+  CITY_ORIGIN_X, CITY_ORIGIN_Y, CITY_COLS, CITY_ROWS,
+} from './CityEngine.js';
 
-const LAMP_SPACING = 4;    // cells between lamps
+const LAMP_SPACING = 8;    // cells between lamps (sparser for larger grid)
 let lampPositions = [];     // [{x, y, gx, gy}] in world-space
 
-/** Compute lamp positions along road edges. Call once after city init. */
+/** Compute lamp positions on ROAD_WALK (sidewalk) cells. Call once after city init. */
 export function computeLampPositions() {
   lampPositions = [];
   const placed = new Set();
 
-  // Place lamps on sidewalk cells adjacent to road rows
-  for (const row of ROAD_ROWS) {
-    for (let col = 0; col < GRID_COLS; col += LAMP_SPACING) {
-      // Try cell above road
-      const aboveGy = row - 1;
-      if (aboveGy >= 0 && isSidewalkCell(col, aboveGy)) {
-        const key = `${col},${aboveGy}`;
-        if (!placed.has(key)) {
-          placed.add(key);
-          const pos = worldToScreen(col, aboveGy);
-          lampPositions.push({ x: pos.x, y: pos.y, gx: col, gy: aboveGy });
-        }
-      }
+  // Scan city area for ROAD_WALK cells and place lamps at regular intervals
+  for (let gy = CITY_ORIGIN_Y; gy < CITY_ORIGIN_Y + CITY_ROWS; gy++) {
+    for (let gx = CITY_ORIGIN_X; gx < CITY_ORIGIN_X + CITY_COLS; gx++) {
+      // Only place lamps at regular spacing intervals
+      if ((gx % LAMP_SPACING !== 0) && (gy % LAMP_SPACING !== 0)) continue;
+
+      const cellType = getCellType(gx, gy);
+      if (cellType !== CELL.ROAD_WALK) continue;
+
+      // Check that this is adjacent to a ROAD_LANE (lamp on sidewalk edge)
+      const hasAdjacentLane =
+        getCellType(gx - 1, gy) === CELL.ROAD_LANE ||
+        getCellType(gx + 1, gy) === CELL.ROAD_LANE ||
+        getCellType(gx, gy - 1) === CELL.ROAD_LANE ||
+        getCellType(gx, gy + 1) === CELL.ROAD_LANE;
+
+      if (!hasAdjacentLane) continue;
+
+      const key = `${gx},${gy}`;
+      if (placed.has(key)) continue;
+      placed.add(key);
+
+      const pos = worldToScreen(gx, gy);
+      lampPositions.push({ x: pos.x, y: pos.y, gx, gy });
     }
   }
 
-  // Place lamps on sidewalk cells adjacent to road columns
-  for (const col of ROAD_COLS) {
-    for (let row = 0; row < GRID_ROWS; row += LAMP_SPACING) {
-      const leftGx = col - 1;
-      if (leftGx >= 0 && isSidewalkCell(leftGx, row)) {
-        const key = `${leftGx},${row}`;
-        if (!placed.has(key)) {
-          placed.add(key);
-          const pos = worldToScreen(leftGx, row);
-          lampPositions.push({ x: pos.x, y: pos.y, gx: leftGx, gy: row });
-        }
-      }
-    }
-  }
-
+  console.log(`[StreetLamps] Placed ${lampPositions.length} lamps on sidewalks`);
   return lampPositions;
 }
 
